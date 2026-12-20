@@ -1,5 +1,5 @@
 # Architecture: Sanidhi
-Status: draft · Updated: 2026-12-20
+Status: approved · Updated: 2026-12-20
 
 ## Stack
 - Next.js (App Router) + TypeScript: one modular monolith; storefront, admin and /api/v1 share one domain services layer.

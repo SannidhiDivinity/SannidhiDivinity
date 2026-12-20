@@ -1,5 +1,5 @@
 # Product: Sanidhi
-Owner: Raja · Mode: new · Status: draft · Updated: 2026-12-20
+Owner: Raja · Mode: new · Status: approved · Updated: 2026-12-20
 
 ## Vision
 One trusted, mobile-first place for Tamil Nadu families to buy authentic pooja products, get the right pooja kit for an occasion, and book a priest, without visiting several shops or relying on word of mouth.
