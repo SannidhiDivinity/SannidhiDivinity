@@ -1,7 +1,8 @@
 // Smoke suite (spec Part C §3) — read-only, prod-safe: no sign-in, no fixture users, no service-role
 // key, GET only. Every test carries the @smoke tag.
 // Step 4 covers items 1, 5 and 6 for `/`. Step 11 adds `/sign-in` to SMOKE_PAGES and item 3 (anon /admin
-// redirect, /sign-in step 1 rendered without submitting); step 15 adds item 2 (health) and item 4 (headers).
+// redirect, /sign-in step 1 rendered without submitting); step 15 adds item 2 (health, AC-35 EXPECTED_SHA)
+// and item 4 (NFR-S4 security headers, nonce on inline scripts).
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
@@ -71,4 +72,60 @@ test.describe('smoke', () => {
     await expect(page.getByRole('button', { name: messages.signIn.sendCode })).toBeVisible();
     await expect(page).toHaveTitle(`${messages.signIn.metaTitle} · Sannidhi`);
   });
+
+  // ---------- Step 15: item 2 (health) and item 4 (security headers) ----------
+  test('AC-34 /api/v1/health → 200 { status: "ok", db: "ok", version }, not cacheable', SMOKE, async ({ request }) => {
+    const res = await request.get('/api/v1/health');
+    expect(res.status()).toBe(200);
+    const body = (await res.json()) as { status?: string; db?: string; version?: string };
+    expect(body.status).toBe('ok');
+    expect(body.db).toBe('ok');
+    expect(typeof body.version).toBe('string');
+    expect(body.version!.length).toBeGreaterThan(0);
+    expect(res.headers()['cache-control'] ?? '').toMatch(/no-store/);
+  });
+
+  test('AC-35 /api/v1/health reports the deployed commit when EXPECTED_SHA is set', SMOKE, async ({ request }) => {
+    const expected = process.env.EXPECTED_SHA;
+    test.skip(!expected, 'EXPECTED_SHA is set by regression/release runs against a deployment');
+    const body = (await (await request.get('/api/v1/health')).json()) as { version?: string };
+    expect(body.version).toBe(expected);
+  });
+
+  for (const path of SMOKE_PAGES) {
+    test(`AC-34 / NFR-S4 ${path} sends the security headers and a nonce CSP`, SMOKE, async ({ request }) => {
+      const res = await request.get(path);
+      expect(res.status()).toBe(200);
+      const h = res.headers();
+      const csp = h['content-security-policy'] ?? '';
+      expect(csp).toMatch(/script-src [^;]*'nonce-[A-Za-z0-9+/=_-]{16,}'/);
+      expect(csp).toContain("'strict-dynamic'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain("base-uri 'self'");
+      expect(csp).toContain("form-action 'self'");
+      expect(csp).not.toContain('unsafe-eval'); // production build (next start / Vercel)
+      expect(h['strict-transport-security']).toBe('max-age=63072000; includeSubDomains; preload');
+      expect(h['x-content-type-options']).toBe('nosniff');
+      expect(h['referrer-policy']).toBe('strict-origin-when-cross-origin');
+      expect(h['x-frame-options']).toBe('DENY');
+      const pp = h['permissions-policy'] ?? '';
+      for (const f of ['camera=()', 'microphone=()', 'geolocation=()', 'payment=()']) expect(pp).toContain(f);
+    });
+
+    test(`NFR-S4 ${path}: a fresh nonce per response, carried by every inline script`, SMOKE, async ({ page, request }) => {
+      const nonceOf = (csp: string | undefined) => /'nonce-([^']+)'/.exec(csp ?? '')?.[1];
+      const res = await page.goto(path);
+      const nonce = nonceOf(res?.headers()['content-security-policy']);
+      expect(nonce, 'CSP nonce').toBeTruthy();
+      const other = nonceOf((await request.get(path)).headers()['content-security-policy']);
+      expect(other).not.toBe(nonce);
+      // Browsers hide the nonce attribute from getAttribute(); the IDL property keeps it.
+      const inline = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('script:not([src])')).map((s) => (s as HTMLScriptElement).nonce),
+      );
+      expect(inline.length).toBeGreaterThan(0);
+      expect(inline.filter((n) => n !== nonce)).toEqual([]);
+    });
+  }
 });

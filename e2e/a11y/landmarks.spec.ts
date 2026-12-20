@@ -1,9 +1,11 @@
 // A11Y-15 (landmarks & headings) and A11Y-16 (language & title) — anonymous screens.
 // Step 4: `/` and the 404 page. Step 11 adds sign-in (storefront header + footer around the sign-in card).
-// Admin and access-denied screens are covered in e2e/admin/admin-shell.spec.ts (step 12).
+// Admin and access-denied screens are covered in e2e/admin/admin-shell.spec.ts (step 12); step 15 adds
+// the Staff & roles page here.
 // Read-only (GET), safe on hosted dev/staging.
 import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
+import { storageStatePath } from '../../tests/fixtures/users';
 
 const MISSING = '/this-page-does-not-exist-e2e';
 const ANON_SCREENS = [
@@ -97,4 +99,35 @@ test('A11Y-15 header shows the wordmark link home and a "Sign in" link when sign
   const header = page.getByRole('banner');
   await expect(header.getByRole('link', { name: messages.brand.homeLinkLabel })).toHaveAttribute('href', '/');
   await expect(header.getByRole('link', { name: messages.header.signIn })).toBeVisible();
+});
+
+// ---------- Step 15: Staff & roles page (store_admin) ----------
+test.describe('staff page (store_admin)', () => {
+  test.use({ storageState: storageStatePath('store_admin') });
+
+  test('A11Y-15 /admin/staff: one h1 "Staff & roles", one main, a banner, an "Admin" nav, h2 sections', async ({ page }) => {
+    expect((await page.goto('/admin/staff'))?.status()).toBe(200);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(messages.staff.title);
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await expect(page.getByRole('banner')).toHaveCount(1);
+    if (isMobile(page)) await page.getByRole('button', { name: messages.header.menu, exact: true }).click();
+    await expect(page.getByRole('navigation', { name: messages.admin.navLabel })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: /^Current staff/ })).toBeVisible();
+  });
+
+  test('A11Y-15 /admin/staff: "Skip to content" is first and moves focus to main', async ({ page }) => {
+    await page.goto('/admin/staff');
+    await page.keyboard.press('Tab');
+    const skip = page.getByRole('link', { name: messages.common.skipToContent });
+    await expect(skip).toBeFocused();
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => !!document.querySelector('main')?.contains(document.activeElement) || document.activeElement?.tagName === 'MAIN')).toBe(true);
+  });
+
+  test('A11Y-16 /admin/staff: lang="en" and title "Staff & roles · Sannidhi"', async ({ page }) => {
+    await page.goto('/admin/staff');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page).toHaveTitle(`${messages.staff.title} · Sannidhi`);
+  });
 });

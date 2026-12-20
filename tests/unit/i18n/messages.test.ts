@@ -130,6 +130,37 @@ describe('FR-8 message catalogue (en.ts)', () => {
     expect(String(get('staff.errors.lastAdmin'))).toMatch(/^Last store admin/);
   });
 
+  // Step 14 — Staff & roles copy (Part B §7; C4). Formatters take (role label, email) unless noted.
+  it('Part B §7 staff.granted / staff.revoked toast text', () => {
+    const granted = get('staff.granted') as (r: string, e: string) => string;
+    const revoked = get('staff.revoked') as (r: string, e: string) => string;
+    expect(granted('Inventory operator', 'x@example.test')).toBe('Granted Inventory operator to x@example.test.');
+    expect(revoked('Store admin', 'x@example.test')).toBe('Revoked Store admin from x@example.test.');
+  });
+
+  it('C4 staff.alreadyHolds(email, role label) is an info note with the right article', () => {
+    const f = get('staff.alreadyHolds') as (e: string, r: string) => string;
+    expect(f('x@example.test', 'Inventory operator')).toBe('x@example.test is already an Inventory operator.');
+    expect(f('x@example.test', 'Store admin')).toBe('x@example.test is already a Store admin.');
+    expect(f('x@example.test', 'Fulfilment operator')).toBe('x@example.test is already a Fulfilment operator.');
+    expect(f('x@example.test', 'Prohithar (priest)')).toBe('x@example.test is already a Prohithar (priest).');
+  });
+
+  it('Part B §7 revoke dialog title and per-row Revoke button name', () => {
+    const title = get('staff.revokeTitle') as (r: string, e: string) => string;
+    const label = get('staff.revokeLabel') as (r: string, e: string) => string;
+    expect(title('Store admin', 'x@example.test')).toBe('Revoke Store admin from x@example.test?');
+    expect(label('Store admin', 'x@example.test')).toBe('Revoke Store admin from x@example.test');
+  });
+
+  it('Part B §7 "Current staff (N)" heading, only-staff note and audit heading', () => {
+    const count = get('staff.currentStaffCount') as (n: number) => string;
+    expect(count(3)).toBe('Current staff (3)');
+    expect(get('staff.onlyStaff')).toBe("You're the only staff member. Grant a role to add someone.");
+    expect(typeof get('staff.auditTitle')).toBe('string');
+    expect(String(get('staff.auditTitle')).length).toBeGreaterThan(0);
+  });
+
   it('FR-8 admin.sections.priests has a label (C2)', () => {
     expect(typeof get('admin.sections.priests')).toBe('string');
     expect(String(get('admin.sections.priests')).length).toBeGreaterThan(0);

@@ -1,11 +1,14 @@
 // A11Y-10 (error announcements) and A11Y-11 (success announcements) — sign-in parts (plan step 11).
 // Field errors on the email step send no mail → hosted-safe. Code-step cases submit the email form →
-// @local-mail (+ @writes: per-worker grant-target). Step 14 adds the staff-page parts here.
+// @local-mail (+ @writes: per-worker grant-target). Step 14: staff-page parts (field errors hosted-safe;
+// grant/revoke announcements @writes).
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { deleteMessagesTo, messagesTo } from '../../tests/fixtures/mailpit';
-import { grantTargetEmail } from '../../tests/fixtures/users';
+import { roleLabel, staffCopy } from '../../tests/fixtures/staff-copy';
+import { FIXTURE_USERS, grantTargetEmail, storageStatePath } from '../../tests/fixtures/users';
 import { requestCode, signInForm } from '../helpers/sign-in-form';
+import { confirmRevoke, grantViaUi, removeRoles, revokeButton, revokeDialog, staffPage, statusMessage } from '../helpers/staff';
 
 const LOCAL = { tag: ['@local-mail', '@writes'] };
 
@@ -79,5 +82,62 @@ test.describe('sign-in errors', () => {
     await f.resend.click();
     await expect(page.getByRole('status').filter({ hasText: messages.signIn.codeResent })).toBeVisible();
     await expect.poll(async () => (await messagesTo(email)).length, { timeout: 15_000 }).toBe(1);
+  });
+});
+
+// ---------- Step 14: Staff & roles errors (A11Y-10) and announcements (A11Y-11) ----------
+// Field errors write nothing (server-side validation before any grant/revoke) → hosted-safe.
+// Successful grant/revoke announcements are @writes on this worker's grant-target.
+test.describe('staff page errors (store_admin)', () => {
+  test.use({ storageState: storageStatePath('store_admin') });
+  const INV = FIXTURE_USERS.inventory_operator.email;
+
+  test('A11Y-10 grant with an invalid email: linked inline error, aria-invalid, focus on the field', async ({ page }) => {
+    await page.goto('/admin/staff');
+    const s = staffPage(page);
+    await s.email.fill('not-an-email');
+    await s.role.selectOption({ label: roleLabel('prohithar') });
+    await s.grant.click();
+    await expectFieldError(page, s.email, messages.staff.errors.invalidEmail);
+  });
+
+  test('A11Y-10 grant with no role chosen: "Choose a role." on the Role select, focused', async ({ page }) => {
+    await page.goto('/admin/staff');
+    const s = staffPage(page);
+    await s.email.fill(INV);
+    await s.grant.click();
+    await expectFieldError(page, s.role, messages.staff.errors.chooseRole);
+  });
+
+  for (const reason of ['', 'abc']) {
+    test(`A11Y-10 / C3 revoke with reason ${JSON.stringify(reason)}: inline error on "Reason (required)", focused, dialog stays open, nothing revoked`, async ({ page }) => {
+      await page.goto('/admin/staff');
+      await revokeButton(page, 'inventory_operator', INV).click();
+      const d = revokeDialog(page, 'inventory_operator', INV);
+      await d.reason.fill(reason);
+      await d.confirm.click();
+      await expectFieldError(page, d.reason, messages.staff.errors.reasonTooShort);
+      await expect(d.dialog).toBeVisible();
+      await d.cancel.click();
+      await expect(revokeButton(page, 'inventory_operator', INV)).toBeVisible();
+    });
+  }
+
+  test.describe('announcements (@writes)', () => {
+    test.afterEach(async ({}, info) => {
+      await removeRoles(grantTargetEmail(info.parallelIndex));
+    });
+
+    test('A11Y-11 a successful grant and revoke are announced in role="status" regions', { tag: '@writes' }, async ({ page }, info) => {
+      const target = grantTargetEmail(info.parallelIndex);
+      await removeRoles(target);
+      await page.goto('/admin/staff');
+      await grantViaUi(page, target, 'priest_coordinator');
+      const granted = statusMessage(page, staffCopy.granted(roleLabel('priest_coordinator'), target));
+      await expect(granted).toBeVisible();
+      await expect(granted).toHaveAttribute('aria-live', /polite/);
+      await confirmRevoke(page, 'priest_coordinator', target, 'Announcement check');
+      await expect(statusMessage(page, staffCopy.revoked(roleLabel('priest_coordinator'), target))).toBeVisible();
+    });
   });
 });

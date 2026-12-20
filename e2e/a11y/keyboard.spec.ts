@@ -1,12 +1,14 @@
 // A11Y-2 (keyboard-only sign-in), A11Y-3 (step-2 focus), A11Y-17 (code input) — sign-in parts (plan step 11).
 // The code step is reached by submitting the email form → @local-mail; a per-worker grant-target user is used
-// so parallel OTP requests don't overwrite each other → @writes. Step 14 adds A11Y-4 (role grant) here.
+// so parallel OTP requests don't overwrite each other → @writes. Step 14: A11Y-4 (role grant + revoke, @writes).
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { deleteMessagesTo, waitForSignInEmail } from '../../tests/fixtures/mailpit';
-import { grantTargetEmail } from '../../tests/fixtures/users';
+import { roleLabel, staffCopy } from '../../tests/fixtures/staff-copy';
+import { grantTargetEmail, storageStatePath } from '../../tests/fixtures/users';
 import { accountMenuButton } from '../helpers/auth';
 import { requestCode, signInForm } from '../helpers/sign-in-form';
+import { removeRoles, revokeButton, revokeDialog, roleRowsOf, staffPage, statusMessage } from '../helpers/staff';
 
 const LOCAL = { tag: ['@local-mail', '@writes'] };
 
@@ -103,5 +105,46 @@ test.describe('keyboard sign-in', () => {
     await f.code.focus();
     await page.keyboard.press('ControlOrMeta+V');
     await expect(f.code).toHaveValue('123456');
+  });
+});
+
+// ---------- Step 14: A11Y-4 keyboard-only role grant and revoke (Part B §7) ----------
+// @writes: grants and revokes on this worker's grant-target (ephemeral stacks only).
+test.describe('keyboard role grant (store_admin)', () => {
+  test.use({ storageState: storageStatePath('store_admin') });
+  test.afterEach(async ({}, info) => {
+    await removeRoles(grantTargetEmail(info.parallelIndex));
+  });
+
+  test('A11Y-4 keyboard only: email → Role → Grant role, then Tab to Revoke → reason → Revoke role', { tag: '@writes' }, async ({ page }, info) => {
+    test.setTimeout(60_000);
+    const target = grantTargetEmail(info.parallelIndex);
+    await removeRoles(target);
+    await page.goto('/admin/staff');
+    const s = staffPage(page);
+
+    await tabTo(page, s.email, 80);
+    await page.keyboard.type(target);
+    await page.keyboard.press('Tab');
+    await expect(s.role).toBeFocused();
+    await page.keyboard.type(roleLabel('inventory_operator')); // native select type-ahead
+    await expect(s.role.locator('option:checked')).toHaveText(roleLabel('inventory_operator'));
+    await page.keyboard.press('Tab');
+    await expect(s.grant).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(statusMessage(page, staffCopy.granted(roleLabel('inventory_operator'), target))).toBeVisible();
+    expect((await roleRowsOf(target)).map((r) => r.role)).toEqual(['inventory_operator']);
+
+    const revoke = revokeButton(page, 'inventory_operator', target);
+    await tabTo(page, revoke, 300);
+    await page.keyboard.press('Enter');
+    const d = revokeDialog(page, 'inventory_operator', target);
+    await expect(d.reason).toBeFocused();
+    await page.keyboard.type('Keyboard-only revoke check');
+    await tabTo(page, d.confirm, 10);
+    await page.keyboard.press('Enter');
+    await expect(statusMessage(page, staffCopy.revoked(roleLabel('inventory_operator'), target))).toBeVisible();
+    await expect(revoke).toHaveCount(0);
+    expect(await roleRowsOf(target)).toEqual([]);
   });
 });
