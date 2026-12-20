@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import { Noto_Sans, Noto_Serif } from 'next/font/google';
-import { headers } from 'next/headers';
-import type { ReactNode } from 'react';
+import { cookies, headers } from 'next/headers';
+import { Suspense, type ReactNode } from 'react';
+import { FlashToast } from '@/components/layout/flash-toast';
 import { SkipLink } from '@/components/ui/skip-link';
 import { ToastProvider } from '@/components/ui/toast';
+import { FLASH_COOKIE } from '@/lib/flash';
 import { messages } from '@/lib/i18n/messages/en';
 import './globals.css';
 
@@ -40,11 +42,18 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Reading request headers makes every page render per request, so Next can stamp the proxy's
   // per-request CSP nonce (x-nonce / Content-Security-Policy request headers) on its scripts (NFR-S4).
   await headers();
+  // One-shot flash from sign-in / sign-out (plan step 11); the client deletes it once shown.
+  const flash = (await cookies()).get(FLASH_COOKIE)?.value ?? null;
   return (
     <html lang="en" className={`${notoSerif.variable} ${notoSans.variable}`}>
       <body className="flex min-h-dvh flex-col bg-ivory-50 font-sans text-ink-900 antialiased">
         <SkipLink />
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider>
+          {children}
+          <Suspense fallback={null}>
+            <FlashToast initial={flash} />
+          </Suspense>
+        </ToastProvider>
       </body>
     </html>
   );

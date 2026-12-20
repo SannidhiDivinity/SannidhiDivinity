@@ -108,6 +108,7 @@ export const messages = {
     admin: 'Admin',
     signOut: 'Sign out',
     signingOut: 'Signing out…',
+    signedInAs: (email: string) => `Signed in as ${email}`,
   },
   accessDenied: {
     metaTitle: 'No access',
@@ -120,6 +121,17 @@ export const messages = {
     navLabel: 'Admin',
     backToStore: 'Back to store',
     dashboardEmpty: 'Tools for your role will appear here as they are built.',
+    welcome: (name: string) => `Welcome, ${name}`,
+    yourRoles: 'Your roles:',
+    comingSoonText: {
+      staff: 'Grant and revoke staff roles, with an audit trail.',
+      catalogue: 'Manage categories, products, variants, images and prices.',
+      inventory: 'Receive and adjust stock, and see what is running low.',
+      kits: 'Set up poojas, kits, tiers and kit pricing.',
+      orders: 'Pack, dispatch and track customer orders.',
+      priests: 'Manage priests, their expertise, areas and availability.',
+      bookings: 'Confirm or decline priest booking requests.',
+    },
     sections: {
       dashboard: 'Dashboard',
       staff: 'Staff & roles',

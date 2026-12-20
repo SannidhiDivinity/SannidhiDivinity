@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type InputHTMLAttributes } from 'react';
+import { useId, type InputHTMLAttributes, type Ref } from 'react';
 import { cn } from '@/lib/cn';
 import { Field, controlClass, describedBy } from './field';
 
@@ -8,6 +8,7 @@ export type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
   helper?: string;
   error?: string;
+  ref?: Ref<HTMLInputElement>;
 };
 
 export function Input({ label, helper, error, id, className, 'aria-describedby': callerIds, ...rest }: InputProps) {

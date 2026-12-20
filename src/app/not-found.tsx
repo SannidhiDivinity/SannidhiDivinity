@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Footer } from '@/components/layout/footer';
-import { Header } from '@/components/layout/header';
+import { SiteHeader } from '@/components/layout/site-header';
 import { buttonBase, buttonVariants } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { DeepamIcon } from '@/components/ui/icons';
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <>
-      <Header />
+      <SiteHeader />
       <main id="main" tabIndex={-1} className="flex flex-1 items-center focus:outline-none">
         <div className="mx-auto w-full max-w-content px-4 py-16 sm:px-6">
           <EmptyState

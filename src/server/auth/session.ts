@@ -5,8 +5,9 @@
 // throw AppError 401/403 for withErrors() to turn into JSON.
 import 'server-only';
 import { forbidden, redirect } from 'next/navigation';
+import { cache } from 'react';
 import { messages } from '@/lib/i18n/messages/en';
-import { canAccess, isApiSection, sectionPath, type AdminSection } from '@/lib/auth/permissions';
+import { canAccess, isApiSection, sectionPath, type AdminPageSection, type AdminSection } from '@/lib/auth/permissions';
 import { STAFF_ROLES, type StaffRole } from '@/lib/validation/staff-roles';
 import { AppError, fromPostgrest } from '@/server/http/errors';
 import { createClient, type Db } from '@/server/supabase/server';
@@ -60,11 +61,22 @@ export async function requireUser(opts?: { next?: string }): Promise<Ctx> {
   return ctx;
 }
 
+/**
+ * Signed-in user + roles, read once per server render: the admin layout, a page and its generateMetadata
+ * share one getClaims() and one roles query (NFR-P2). React's cache() is request-scoped (and a plain call
+ * outside a server render), so a role revoked in Postgres applies on the next request (AC-13).
+ */
+const staffContext = cache(async (): Promise<StaffCtx | null> => {
+  const ctx = await userOrNull();
+  if (!ctx) return null;
+  return { ...ctx, roles: await getMyRoles(ctx.supabase, ctx.user.id) };
+});
+
 export async function requireStaff(): Promise<StaffCtx> {
-  const ctx = await requireUser({ next: '/admin' });
-  const roles = await getMyRoles(ctx.supabase, ctx.user.id);
-  if (roles.length === 0) forbidden();
-  return { ...ctx, roles };
+  const ctx = await staffContext();
+  if (!ctx) redirect(signInUrl('/admin'));
+  if (ctx.roles.length === 0) forbidden();
+  return ctx;
 }
 
 export async function requireRole(section: AdminSection): Promise<StaffCtx> {
@@ -75,8 +87,18 @@ export async function requireRole(section: AdminSection): Promise<StaffCtx> {
     if (!canAccess(roles, section)) throw new AppError('FORBIDDEN', 403, messages.api.errors.forbidden);
     return { ...ctx, roles };
   }
-  const ctx = await requireUser({ next: sectionPath(section) });
-  const roles = await getMyRoles(ctx.supabase, ctx.user.id);
-  if (!canAccess(roles, section)) forbidden();
-  return { ...ctx, roles };
+  const ctx = await staffContext();
+  if (!ctx) redirect(signInUrl(sectionPath(section)));
+  if (!canAccess(ctx.roles, section)) forbidden();
+  return ctx;
+}
+
+/**
+ * Page title for an admin page, resolved without throwing: the section's own title only when the viewer
+ * may open it, otherwise the 403 title, so a refused page never names the section (Part B §8). Shares the
+ * request's cached role lookup with requireRole(); the page itself still calls requireRole().
+ */
+export async function adminPageTitle(section: AdminPageSection, title: string): Promise<string> {
+  const ctx = await staffContext();
+  return ctx && canAccess(ctx.roles, section) ? title : messages.accessDenied.metaTitle;
 }

@@ -5,9 +5,20 @@ const SAME_ORIGIN_PATH = /^\/(?!\/|\\)/;
 // become the protocol-relative '//evil.example'.
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
+function isSafePath(v: string): boolean {
+  return SAME_ORIGIN_PATH.test(v) && !CONTROL_CHARS.test(v);
+}
+
 export function safeNext(v?: string | null): string {
   if (!v || v.length > MAX_LENGTH) return '/';
-  if (CONTROL_CHARS.test(v)) return '/';
-  if (!SAME_ORIGIN_PATH.test(v)) return '/';
-  return v;
+  if (!isSafePath(v)) return '/';
+  // A path that decodes to '//host' or '/\host' (e.g. '/%2F/evil.example') is refused too, in case
+  // anything downstream decodes it before redirecting.
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(v);
+  } catch {
+    return '/';
+  }
+  return isSafePath(decoded) ? v : '/';
 }

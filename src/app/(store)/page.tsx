@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ComponentType, SVGProps } from 'react';
 import { Footer } from '@/components/layout/footer';
-import { Header } from '@/components/layout/header';
+import { SiteHeader } from '@/components/layout/site-header';
 import { buttonBase, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -25,7 +25,7 @@ const TRUST: Array<{ label: string; Icon: ComponentType<SVGProps<SVGSVGElement>>
 export default function HomePage() {
   return (
     <>
-      <Header currentPath="/" />
+      <SiteHeader currentPath="/" />
       <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
         {/* Hero (mockup pattern 4): ivory with decorative kolam until real photography (02). */}
         <section aria-labelledby="hero-title" className="relative overflow-hidden border-b border-line-soft bg-ivory-50">
