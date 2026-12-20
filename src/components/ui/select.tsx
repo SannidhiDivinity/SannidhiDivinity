@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useId, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/cn';
 import { Field, controlClass, describedBy } from './field';
 
@@ -9,6 +9,7 @@ export type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
   helper?: string;
   error?: string;
   children: ReactNode;
+  ref?: Ref<HTMLSelectElement>;
 };
 
 export function Select({ label, helper, error, id, className, children, 'aria-describedby': callerIds, ...rest }: SelectProps) {

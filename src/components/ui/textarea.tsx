@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type TextareaHTMLAttributes } from 'react';
+import { useId, type Ref, type TextareaHTMLAttributes } from 'react';
 import { cn } from '@/lib/cn';
 import { Field, controlClass, describedBy } from './field';
 
@@ -8,6 +8,7 @@ export type TextareaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
   label: string;
   helper?: string;
   error?: string;
+  ref?: Ref<HTMLTextAreaElement>;
 };
 
 export function Textarea({ label, helper, error, id, className, rows = 3, 'aria-describedby': callerIds, ...rest }: TextareaProps) {

@@ -157,6 +157,31 @@ export const messages = {
     selfRevoke: 'You are revoking your own access.',
     reasonLabel: 'Reason (required)',
     reasonHelper: 'Saved in the audit log.',
+    grantTitle: 'Grant a role',
+    granted: (roleLabel: string, email: string) => `Granted ${roleLabel} to ${email}.`,
+    revoked: (roleLabel: string, email: string) => `Revoked ${roleLabel} from ${email}.`,
+    // C4: an info note, not an error. "an" before a vowel sound (Inventory operator), else "a".
+    alreadyHolds: (email: string, roleLabel: string) =>
+      `${email} is already ${/^[aeiou]/i.test(roleLabel) ? 'an' : 'a'} ${roleLabel}.`,
+    revokeTitle: (roleLabel: string, email: string) => `Revoke ${roleLabel} from ${email}?`,
+    revokeLabel: (roleLabel: string, email: string) => `Revoke ${roleLabel} from ${email}`,
+    currentStaffCount: (n: number) => `Current staff (${n})`,
+    onlyStaff: "You're the only staff member. Grant a role to add someone.",
+    grantedOn: (date: string, by: string | null) => (by ? `Granted ${date} by ${by}` : `Granted ${date} by the setup script`),
+    unknownUser: 'Removed account',
+    table: {
+      email: 'Email',
+      roles: 'Roles',
+      granted: 'Granted',
+      actions: 'Actions',
+    },
+    auditTitle: 'Recent role changes',
+    auditEmpty: 'No role changes yet.',
+    auditGranted: (roleLabel: string, subject: string, actor: string | null) =>
+      actor ? `${actor} granted ${roleLabel} to ${subject}` : `${roleLabel} granted to ${subject} by the setup script`,
+    auditRevoked: (roleLabel: string, subject: string, actor: string | null) =>
+      actor ? `${actor} revoked ${roleLabel} from ${subject}` : `${roleLabel} revoked from ${subject}`,
+    auditReason: (reason: string) => `Reason: ${reason}`,
     roles: {
       store_admin: 'Store admin',
       inventory_operator: 'Inventory operator',

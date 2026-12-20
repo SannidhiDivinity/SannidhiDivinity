@@ -34,7 +34,7 @@ api_url = "http://127.0.0.1"
 
 # Local mail catcher (Mailpit): every auth email sent by the local stack lands here, never in a real
 # inbox (NFR-PR3). e2e reads OTPs from its HTTP API.
-[inbucket]
+[local_smtp]
 enabled = true
 port = 54324
 

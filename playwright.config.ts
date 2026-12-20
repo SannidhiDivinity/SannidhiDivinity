@@ -5,7 +5,12 @@ const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 // Local sandboxes only: point at a preinstalled Chromium. CI leaves this unset.
 const executablePath = process.env.PW_CHROMIUM_PATH || undefined;
 // Hosted runs (regression.yml) may pass the zero-growth exclusion as an env var instead of --grep-invert.
-const grepInvert = process.env.E2E_GREP_INVERT ? new RegExp(process.env.E2E_GREP_INVERT) : undefined;
+const envGrepInvert = process.env.E2E_GREP_INVERT || undefined;
+const grepInvert = envGrepInvert ? new RegExp(envGrepInvert) : undefined;
+// @local-only tests need every store_admin to themselves (AC-21): they run only in the `exclusive` project,
+// after the parallel projects. A project's grepInvert replaces the top-level one, so merge the env filter in.
+const LOCAL_ONLY = '@local-only';
+const parallelGrepInvert = new RegExp(envGrepInvert ? `${LOCAL_ONLY}|(?:${envGrepInvert})` : LOCAL_ONLY);
 
 export default defineConfig({
   testDir: './e2e',
@@ -44,10 +49,22 @@ export default defineConfig({
         hasTouch: true,
         isMobile: false,
       },
+      grepInvert: parallelGrepInvert,
     },
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+      grepInvert: parallelGrepInvert,
+    },
+    {
+      name: 'exclusive',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+      grep: new RegExp(LOCAL_ONLY),
+      grepInvert,
+      dependencies: ['mobile-360', 'desktop'],
+      // One worker: nothing else may hold or grant store_admin while these run.
+      workers: 1,
+      fullyParallel: false,
     },
   ],
   webServer: process.env.BASE_URL
