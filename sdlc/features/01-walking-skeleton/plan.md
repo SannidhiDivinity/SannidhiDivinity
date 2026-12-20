@@ -368,3 +368,9 @@ Done = all six verification commands green in CI on the PR's last commit, eviden
   - [Likely] `inputs.target == 'prod'` would behave the same on schedule, but the test requires the `|| 'dev'` form everywhere for one readable rule.
   - [Uncertain] AC-33 notify on a real scheduled failure stays inspection-only (Part C §6.4); AC-35 needs Raja's dispatch run.
 - Next: builder — implement steps 17-18 (and the step 19 doc)
+
+#### orchestrator · CI run 50661181255 · 2026-12-20
+- Read: CI logs (db, e2e jobs).
+- Produced: build commit (generated database types from the CI diff, raw generator output); test commit (Mailpit fixture: DELETE returns plain-text "ok", the helper parsed it as JSON). Fixture parsing bug only; no assertion changed.
+- State: pgTAP 205/205 PASS on the real Supabase stack. e2e 403 passed / 32 failed, all 32 `@local-mail` from the fixture bug.
+- Next: builder — steps 17-19; verifier — confirm next CI run.

@@ -17,7 +17,9 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${mailpitUrl()}${path}`, init);
   if (!res.ok) throw new Error(`Mailpit ${init?.method ?? 'GET'} ${path} → HTTP ${res.status}`);
   const text = await res.text();
-  return (text ? JSON.parse(text) : {}) as T;
+  // Mailpit answers DELETE with plain-text "ok", not JSON.
+  if (!text || !(res.headers.get('content-type') ?? '').includes('json')) return {} as T;
+  return JSON.parse(text) as T;
 }
 
 /** Deletes every message to this address, so the next poll only sees new mail. */
