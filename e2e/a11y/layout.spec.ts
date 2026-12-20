@@ -1,11 +1,11 @@
 // A11Y-12 (touch targets ≥ 44 × 44 at 360 px) and A11Y-13 (reflow: no horizontal scroll at 360 px;
 // 200 % text at 1280 px simulated with root font-size 200 %) — anonymous screens.
-// Step 4: `/` (menu closed and open) and the 404 page. Later steps add the other screens.
+// Step 4: `/` (menu closed and open) and the 404 page. Step 11 adds /sign-in step 1.
 import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 
 const MISSING = '/this-page-does-not-exist-e2e';
-const ANON_PATHS = ['/', MISSING];
+const ANON_PATHS = ['/', MISSING, '/sign-in'];
 
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 1024;
 

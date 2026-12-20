@@ -1,5 +1,6 @@
 // A11Y-15 (landmarks & headings) and A11Y-16 (language & title) — anonymous screens.
-// Step 4: `/` and the 404 page. Later steps add sign-in, admin, access-denied and staff screens.
+// Step 4: `/` and the 404 page. Step 11 adds sign-in (storefront header + footer around the sign-in card).
+// Admin and access-denied screens are covered in e2e/admin/admin-shell.spec.ts (step 12).
 // Read-only (GET), safe on hosted dev/staging.
 import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
@@ -8,6 +9,7 @@ const MISSING = '/this-page-does-not-exist-e2e';
 const ANON_SCREENS = [
   { name: 'home', path: '/', h1: messages.home.heroTitle, status: 200 },
   { name: '404', path: MISSING, h1: messages.notFound.title, status: 404 },
+  { name: 'sign-in', path: '/sign-in', h1: messages.signIn.emailHeading, status: 200 },
 ];
 
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 1024;

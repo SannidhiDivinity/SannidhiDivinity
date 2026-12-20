@@ -1,13 +1,13 @@
 // Smoke suite (spec Part C §3) — read-only, prod-safe: no sign-in, no fixture users, no service-role
 // key, GET only. Every test carries the @smoke tag.
-// Step 4 covers items 1, 5 and 6 for `/`. Step 11 adds `/sign-in` to SMOKE_PAGES; step 15 adds
-// item 2 (health), item 3 (anon /admin redirect) and item 4 (security headers).
+// Step 4 covers items 1, 5 and 6 for `/`. Step 11 adds `/sign-in` to SMOKE_PAGES and item 3 (anon /admin
+// redirect, /sign-in step 1 rendered without submitting); step 15 adds item 2 (health) and item 4 (headers).
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 
 const SMOKE = { tag: '@smoke' };
-const SMOKE_PAGES = ['/'];
+const SMOKE_PAGES = ['/', '/sign-in'];
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 
 async function collectProblems(page: Page) {
@@ -55,4 +55,20 @@ test.describe('smoke', () => {
       expect(blocking).toEqual([]);
     });
   }
+
+  test('AC-34 /admin as anon redirects to /sign-in?next=%2Fadmin', SMOKE, async ({ request }) => {
+    const res = await request.get('/admin', { maxRedirects: 0 });
+    expect(res.status()).toBe(307);
+    const to = new URL(res.headers()['location'], 'http://placeholder.test');
+    expect(to.pathname + to.search).toBe('/sign-in?next=%2Fadmin');
+  });
+
+  test('AC-34 /sign-in renders step 1 (nothing is submitted)', SMOKE, async ({ page }) => {
+    const res = await page.goto('/sign-in?next=%2Fadmin');
+    expect(res?.status()).toBe(200);
+    await expect(page.getByRole('heading', { level: 1, name: messages.signIn.emailHeading })).toBeVisible();
+    await expect(page.getByLabel(messages.signIn.emailLabel, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: messages.signIn.sendCode })).toBeVisible();
+    await expect(page).toHaveTitle(`${messages.signIn.metaTitle} · Sannidhi`);
+  });
 });
