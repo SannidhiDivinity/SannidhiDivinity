@@ -1,0 +1,81 @@
+/*
+ * Sannidhi brand tokens — values sampled from Raja's mockup (sdlc/product/references/mockup-v1.png,
+ * documented in sdlc/product/references/ui-reference.md).
+ * This is the ONLY file that holds colour, font, spacing and radius values. To re-brand, edit here
+ * and re-run tests/unit/styles/tokens.test.ts (contrast pairs).
+ * Tailwind v4: every --color-<name> becomes bg-<name>, text-<name>, border-<name>, …
+ */
+@theme {
+  /* Drop Tailwind's default palette so only brand tokens can be used. */
+  --color-*: initial;
+
+  /* Maroon */
+  --color-maroon-800: #5C000E;
+  --color-maroon-700: #800014;
+  --color-maroon-600: #8C001C;
+  --color-maroon-50: #FBEFEF;
+
+  /* Gold — gold-500 (saffron) is decorative only, never text on ivory/cream */
+  --color-gold-400: #F4C480;
+  --color-gold-500: #E89404;
+  --color-gold-700: #7A4E00;
+
+  /* Surfaces */
+  --color-ivory-50: #FCF8F0;
+  --color-ivory-100: #FCECDC;
+  --color-white: #FFFFFF;
+
+  /* Text and lines */
+  --color-ink-900: #1C1714;
+  --color-ink-600: #5A4C44;
+  --color-line-strong: #8C7B6B;
+  --color-line-soft: #EAD9C0;
+
+  /* Status */
+  --color-success: #1E6B3A;
+  --color-success-bg: #E8F3EC;
+  --color-error: #B3261E;
+  --color-error-bg: #FCEBEA;
+  --color-warning: #8A5A00;
+  --color-info: #1D4F91;
+
+  /* Aliases (mockup names) */
+  --color-maroon: var(--color-maroon-700);
+  --color-gold-light: var(--color-gold-400);
+  --color-saffron: var(--color-gold-500);
+  --color-cream-100: var(--color-ivory-100);
+
+  /* Fonts: next/font variables first (set on <html> in src/app/layout.tsx), then fallbacks */
+  --font-serif: var(--font-noto-serif), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-noto-sans), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* 4 px spacing scale: p-1 = 4px, p-2 = 8px, p-3 = 12px, p-4 = 16px, p-6 = 24px … */
+  --spacing: 0.25rem;
+
+  /* Radii: controls 8 px, cards 12 px, pills full */
+  --radius-control: 8px;
+  --radius-card: 12px;
+
+  /* Breakpoints (ui-reference.md): sm 640, lg 1024; content max 1200 */
+  --breakpoint-sm: 40rem;
+  --breakpoint-lg: 64rem;
+  --container-content: 75rem;
+
+  /* Type scale (mobile → ≥1024 via lg: utilities) */
+  --text-h1: 1.75rem;
+  --text-h1--line-height: 1.2;
+  --text-h1-lg: 2.5rem;
+  --text-h1-lg--line-height: 1.2;
+  --text-h2: 1.375rem;
+  --text-h2--line-height: 1.2;
+  --text-h2-lg: 1.75rem;
+  --text-h2-lg--line-height: 1.2;
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.2;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.5;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.4;
+}
