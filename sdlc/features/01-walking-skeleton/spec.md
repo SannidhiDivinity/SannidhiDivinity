@@ -20,7 +20,7 @@ Where roles disagree, both positions are given with the orchestrator's proposed 
 
 Raja's decisions (2026-12-20):
 - D1 Brand: **Sannidhi** (all docs updated; fixture domain `sannidhi.test`).
-- D2 Fonts: Noto Serif / Noto Sans approved. Look, feel and logo follow Raja's mockup; colour tokens in ui-reference.md are replaced by values taken from the mockup once it is in the repo (`sdlc/product/references/`).
+- D2 Fonts: Noto Serif / Noto Sans approved. **Where Part B's header, hero or sign-in card layout differs from ui-reference.md "Mockup layout patterns", the mockup patterns win** (maroon announcement bar above an ivory header with lotus logo, tagline and nav; serif hero with maroon pill CTA; cream sign-in card with logo). Look, feel and logo follow Raja's mockup; colour tokens in ui-reference.md are replaced by values taken from the mockup once it is in the repo (`sdlc/product/references/`).
 - D3 Raja does not want the dev database to grow or to hurt performance. Resolved by the **Zero-growth hosted test data** rules below, which override any conflicting line in Parts A and C.
 - D4 Supabase built-in email is fine for now (rate limits accepted; revisit before public launch).
 - D5 Vercel production branch `release`: approved.
