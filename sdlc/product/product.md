@@ -12,7 +12,7 @@ One trusted, mobile-first place for Tamil Nadu families to buy authentic pooja p
 ## Core problem
 Assembling the right items for a pooja means knowing the full list, visiting several shops and guessing quantities; finding an available priest who knows the pooja and speaks the family's language is done by phone and referral. Cost today: time, missing or wrong items on the day, and no price transparency.
 
-## Product metrics (proposed, need Raja's targets; no baseline yet, new product)
+## Product metrics (agreed by Raja 2026-12-20; no baseline yet, new product)
 1. Orders per week, and share of orders that include a kit.
 2. Priest booking requests confirmed within the hold window (target: ≥ 90%).
 3. Fulfilment accuracy: orders delivered with no missing or wrong item (target: ≥ 98%).

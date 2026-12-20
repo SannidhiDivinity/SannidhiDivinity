@@ -26,8 +26,8 @@ Supabase (now). Razorpay, SMS provider (DLT), courier (Shiprocket) in later feat
 
 ## Environments & deploy
 - local: Supabase CLI stack + next dev.
-- dev: one Supabase project + Vercel preview; fixture data only. Created only with Raja's OK.
-- staging: separate Supabase project + Vercel; required before prod from R1. (Proposed; needs Raja's OK.)
+- dev: Supabase project created by Raja (2026-12-20) + Vercel preview; fixture data only. Claude never changes it without Raja's OK.
+- staging: separate Supabase project + Vercel; required before the R1 prod release. Not created yet; Raja creates it before R1.
 - prod: real customer data lives only here. Reached only through the release gate.
 - Code reaches prod only via merge to main → staging → release gate → promote.
 
@@ -37,7 +37,7 @@ Regression = the whole suite (unit, DB/security, e2e). Tests accumulate; never e
 2. Nightly: full suite against dev, failure notifies the owner. It also checks (a) dev has every migration (apply, then compare live objects with the files), (b) catalogue query speed on seeded realistic volume, (c) hosted-only behaviour (auth settings, storage policies, real latency). Docs-only skip: changes only under sdlc/** or *.md run a "what changed" job and skip the suites; a code PR's last commit must have a full green run.
 3. Every release: (a) main green · (b) regression passes against staging's deployed URL · (c) manual checklist signed off on staging · (d) owner approval. Prod after deploy: smoke tests only; no data-writing tests ever run against prod.
 4. Evidence: every run uploads JUnit/JSON/HTML results (90-day retention). Each release commits sdlc/releases/<Rn>.md and copies summaries to sdlc/releases/<Rn>/evidence/.
-Release sign-off: Raja · Evidence retention: 90 days (proposed) · Regulated data never in fixtures: real customer names, phone numbers, addresses, payment data.
+Release sign-off: Raja · Evidence retention: 90 days · Regulated data never in fixtures: real customer names, phone numbers, addresses, payment data.
 Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabase/tests/**, tests/fixtures/**.
 
 ## Decision log
@@ -46,5 +46,8 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-20 | Admin configures all product, kit and pricing data | Raja | all |
 | 2026-12-20 | Kit tier pricing mode per tier: fixed or calculated (± discount) | Raja | 04 |
 | 2026-12-20 | Priest decline: admin can refund or offer another priest | Raja | 06 |
-| 2026-12-20 | All SDLC roles run on Opus 5.5 | Skill default, confirm | all |
+| 2026-12-20 | All SDLC roles run on Opus 5.5 | Skill default | all |
+| 2026-12-20 | Supabase + Vercel; dev project exists, staging/prod later | Raja | all |
+| 2026-12-20 | Raja signs off releases; evidence kept 90 days | Raja | all |
+| 2026-12-20 | Review capacity ~6 h/day: up to 3 features in parallel after 01 ships | Raja | all |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |
