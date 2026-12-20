@@ -7,7 +7,7 @@ import { deleteMessagesTo, waitForSignInEmail } from '../../tests/fixtures/mailp
 import { roleLabel, staffCopy } from '../../tests/fixtures/staff-copy';
 import { grantTargetEmail, storageStatePath } from '../../tests/fixtures/users';
 import { accountMenuButton } from '../helpers/auth';
-import { requestCode, signInForm } from '../helpers/sign-in-form';
+import { markCodeSent, requestCode, signInForm, waitForCodeCooldown } from '../helpers/sign-in-form';
 import { removeRoles, revokeButton, revokeDialog, roleRowsOf, staffPage, statusMessage } from '../helpers/staff';
 
 const LOCAL = { tag: ['@local-mail', '@writes'] };
@@ -42,7 +42,9 @@ test.describe('keyboard sign-in', () => {
     await page.keyboard.type(email);
     await page.keyboard.press('Tab');
     await expect(f.sendCode).toBeFocused(); // email → Send code
+    await waitForCodeCooldown(page, email);
     await page.keyboard.press('Enter');
+    markCodeSent(email);
     await expect(f.codeHeading).toBeVisible();
 
     const mail = await waitForSignInEmail(email, { since });

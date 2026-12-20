@@ -9,7 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { FIXTURE_USERS, grantTargetEmail, type Principal } from '../../tests/fixtures/users';
 import { stateFor } from '../helpers/auth';
-import { requestCode, signInForm } from '../helpers/sign-in-form';
+import { markCodeSent, requestCode, signInForm } from '../helpers/sign-in-form';
 import { revokeButton, revokeDialog, staffPage } from '../helpers/staff';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
@@ -48,6 +48,7 @@ const SCREENS: Screen[] = [
       const f = signInForm(page);
       await f.email.fill('not-an-email');
       await f.sendCode.click();
+      markCodeSent('not-an-email');
       await expect(f.email).toHaveAttribute('aria-invalid', 'true');
     },
   },

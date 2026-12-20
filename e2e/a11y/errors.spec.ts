@@ -7,7 +7,7 @@ import { messages } from '../../src/lib/i18n/messages/en';
 import { deleteMessagesTo, messagesTo } from '../../tests/fixtures/mailpit';
 import { roleLabel, staffCopy } from '../../tests/fixtures/staff-copy';
 import { FIXTURE_USERS, grantTargetEmail, storageStatePath } from '../../tests/fixtures/users';
-import { requestCode, signInForm } from '../helpers/sign-in-form';
+import { markCodeSent, requestCode, signInForm } from '../helpers/sign-in-form';
 import { confirmRevoke, grantViaUi, removeRoles, revokeButton, revokeDialog, staffPage, statusMessage } from '../helpers/staff';
 
 const LOCAL = { tag: ['@local-mail', '@writes'] };
@@ -32,6 +32,7 @@ test.describe('sign-in errors', () => {
       const f = signInForm(page);
       await f.email.fill(bad);
       await f.sendCode.click();
+      markCodeSent(bad);
       await expectFieldError(page, f.email, messages.signIn.errors.invalidEmail);
       await expect(f.emailHeading).toBeVisible(); // still step 1: no request was made
     });
@@ -44,6 +45,7 @@ test.describe('sign-in errors', () => {
     const f = signInForm(page);
     await f.email.fill(almost);
     await f.sendCode.click();
+    markCodeSent(almost);
     await expectFieldError(page, f.email, messages.signIn.errors.invalidEmail);
     await page.waitForTimeout(1500);
     expect(await messagesTo(almost)).toEqual([]);
@@ -80,6 +82,7 @@ test.describe('sign-in errors', () => {
     await expect(f.resend).toBeEnabled({ timeout: 70_000 });
     await deleteMessagesTo(email);
     await f.resend.click();
+    markCodeSent(email);
     await expect(page.getByRole('status').filter({ hasText: messages.signIn.codeResent })).toBeVisible();
     await expect.poll(async () => (await messagesTo(email)).length, { timeout: 15_000 }).toBe(1);
   });

@@ -14,10 +14,11 @@
 //        psql to *.supabase.co / *.pooler.supabase.com.
 // Deny wins over ask (e.g. `supabase db push --project-ref <prod ref>`). Compound commands are checked as a whole.
 import { spawnSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const HOOK = join(ROOT, '.claude/hooks/production-gate.sh');
@@ -26,10 +27,10 @@ const DEV_REF = 'devref0testonly';
 
 type Run = { status: number | null; stdout: string; stderr: string };
 
-function runHook(input: unknown, env: Record<string, string> = {}): Run {
+function runHook(input: unknown, env: Record<string, string> = {}, cwd: string = ROOT): Run {
   const clean: Record<string, string | undefined> = { PATH: process.env.PATH, HOME: process.env.HOME, ...env };
   const r = spawnSync('bash', [HOOK], {
-    cwd: ROOT,
+    cwd,
     input: typeof input === 'string' ? input : JSON.stringify(input),
     env: clean as NodeJS.ProcessEnv,
     encoding: 'utf8',
@@ -76,6 +77,10 @@ const DENY: string[] = [
   'git push origin HEAD:main',
   'git push origin refs/heads/main',
   'git status && git push origin main',
+  // git global options before `push` (review fix): still a push to main, whatever the current branch.
+  'git -C . push origin main',
+  'git -c k=v push origin main',
+  'git -c push.default=current push origin HEAD:main',
 ];
 
 const ASK: string[] = [
@@ -158,5 +163,88 @@ describe('production-gate.sh (spec §6.8)', () => {
     const r = runHook({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/tmp/x' } }, WITH_PROD);
     expect(r.status).toBe(0);
     expect(['deny', 'ask']).not.toContain(decisionOf(r.stdout));
+  });
+
+  // Review fix: the current branch decides where HEAD / @ / a bare push go. Each case runs the hook inside a
+  // throwaway git repo whose current branch is set by the test (the gate reads it with git in its cwd).
+  describe('current branch (review fix)', () => {
+    let root: string;
+    const repos: Record<string, string> = {};
+    const git = (cwd: string, ...args: string[]) => {
+      const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    };
+    beforeAll(() => {
+      root = mkdtempSync(join(tmpdir(), 'gate-branch-'));
+      for (const branch of ['main', 'feature/x']) {
+        const dir = join(root, branch.replace('/', '-'));
+        git(root, 'init', '-q', dir);
+        git(dir, 'checkout', '-q', '-b', branch);
+        git(dir, '-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'init');
+        repos[branch] = dir;
+      }
+    });
+    afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+    it.each(['git push origin HEAD', 'git push origin @', 'git push -u origin HEAD', 'git push'])(
+      'GOV deny on branch main: %s',
+      (command) => {
+        const r = runHook(bash(command), WITH_PROD, repos.main);
+        expect(r.status, `${command}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+        expect(r.stderr.trim().length).toBeGreaterThan(0);
+      },
+    );
+
+    it.each(['git push origin HEAD', 'git push origin @', 'git push -u origin HEAD', 'git push'])(
+      'GOV allow on a feature branch: %s',
+      (command) => {
+        const r = runHook(bash(command), WITH_PROD, repos['feature/x']);
+        expect(r.status, `${command}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(0);
+        expect(['deny', 'ask']).not.toContain(decisionOf(r.stdout));
+      },
+    );
+
+    it.each(['git -C . push origin main', 'git -c k=v push origin main'])('GOV deny on a feature branch: %s', (command) => {
+      expect(runHook(bash(command), WITH_PROD, repos['feature/x']).status).toBe(2);
+    });
+  });
+
+  // Review fix: without jq the gate cannot read the command, so it must fail closed (deny), never allow.
+  describe('jq missing (review fix)', () => {
+    let bin: string;
+    beforeAll(() => {
+      bin = mkdtempSync(join(tmpdir(), 'gate-nojq-'));
+      for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+        if (!dir || !existsSync(dir)) continue;
+        let names: string[];
+        try {
+          names = readdirSync(dir);
+        } catch {
+          continue;
+        }
+        for (const name of names) {
+          if (name === 'jq' || existsSync(join(bin, name))) continue;
+          try {
+            symlinkSync(join(dir, name), join(bin, name));
+          } catch {
+            /* name clash or unreadable entry: skip */
+          }
+        }
+      }
+    });
+    afterAll(() => rmSync(bin, { recursive: true, force: true }));
+
+    it('GOV the test PATH has bash and git but no jq', () => {
+      const which = (cmd: string) => spawnSync('bash', ['-c', `command -v ${cmd}`], { env: { PATH: bin } as unknown as NodeJS.ProcessEnv }).status;
+      expect(which('bash')).toBe(0);
+      expect(which('git')).toBe(0);
+      expect(which('jq')).not.toBe(0);
+    });
+
+    it.each(['npm run test', 'git push origin main'])('GOV deny (exit 2, mentions jq) when jq is missing: %s', (command) => {
+      const r = runHook(bash(command), { ...WITH_PROD, PATH: bin });
+      expect(r.status, `stdout: ${r.stdout}\nstderr: ${r.stderr}`).toBe(2);
+      expect(r.stderr).toMatch(/jq/);
+    });
   });
 });

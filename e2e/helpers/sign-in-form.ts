@@ -22,20 +22,36 @@ export function signInPath(next?: string): string {
   return next ? `/sign-in?next=${encodeURIComponent(next)}` : '/sign-in';
 }
 
-/** Step 1 through the UI; returns the email Mailpit received (code + /auth/confirm link). @local-mail only. */
 // Supabase Auth allows one code per email per `max_frequency` (supabase/config.toml, 1 s locally).
-// The previous test on this worker may have sent a code to the same fixture email moments ago
-// (by requestCode, keyboard Enter or Resend), so wait out that window before sending. Not a retry.
+// Each worker remembers when it last sent a code to each email (requestCode, keyboard Enter, Resend:
+// specs that send without requestCode call markCodeSent right after their send action), and
+// requestCode waits only the rest of the window since that send. Not a retry: the server cooldown stays real.
 const OTP_COOLDOWN_MS = 1_100;
+const lastSentAt = new Map<string, number>(); // module-level: one map per Playwright worker
 
+/** Record that a sign-in code was just sent to `email` (call right after the send action). */
+export function markCodeSent(email: string): void {
+  lastSentAt.set(email, Date.now());
+}
+
+/** Wait out what is left of the per-email cooldown since this worker's last send to `email`. */
+export async function waitForCodeCooldown(page: Page, email: string): Promise<void> {
+  const last = lastSentAt.get(email);
+  if (last === undefined) return;
+  const remaining = last + OTP_COOLDOWN_MS - Date.now();
+  if (remaining > 0) await page.waitForTimeout(remaining);
+}
+
+/** Step 1 through the UI; returns the email Mailpit received (code + /auth/confirm link). @local-mail only. */
 export async function requestCode(page: Page, email: string, next?: string): Promise<SignInEmail> {
-  await page.waitForTimeout(OTP_COOLDOWN_MS);
+  await waitForCodeCooldown(page, email);
   await deleteMessagesTo(email);
   const since = new Date();
   await page.goto(signInPath(next));
   const f = signInForm(page);
   await f.email.fill(email);
   await f.sendCode.click();
+  markCodeSent(email);
   await expect(f.codeHeading).toBeVisible();
   return waitForSignInEmail(email, { since });
 }

@@ -404,3 +404,13 @@ Done = all six verification commands green in CI on the PR's last commit, eviden
 - Root cause (verifier): Supabase per-email OTP cooldown (`max_frequency = "1s"`). The previous test on the same worker sent a code to the same fixture email < 1 s earlier, so GoTrue returned 429 (`over_email_send_rate_limit`) and the app correctly stayed on step 1.
 - Produced: test-helper fix in e2e/helpers/sign-in-form.ts: `requestCode` waits out the 1.1 s cooldown before sending. No assertion changed; the server cooldown stays real.
 - Next: verifier — confirm 0 flaky in the next CI run; reviewer — PR review.
+
+#### tester · review fixes · 2026-12-20
+- Read: CLAUDE.md, plan.md (steps 17–19, flaky-sign-in note), reviewer findings via orchestrator, .claude/hooks/production-gate.sh, src/app/auth/sign-out/route.ts, src/server/http/origin.ts.
+- Produced (test paths only):
+  - tests/hooks/production-gate.test.ts: runHook takes a cwd; deny `git -C . push origin main`, `git -c k=v push origin main`, `git -c push.default=current push origin HEAD:main`; throwaway repos on `main` / `feature/x`: on main deny `git push origin HEAD|@`, `git push -u origin HEAD`, bare `git push`; on feature/x those are allowed and `-C`/`-c` pushes to main denied; jq missing (PATH of symlinks without jq) → exit 2, stderr mentions jq.
+  - tests/unit/auth/sign-out-route.test.ts (new): cross-origin and missing Origin → 403 `{ error: { code: 'FORBIDDEN_ORIGIN' } }`, endSession not called, no flash cookie; same-origin → 303 to /.
+  - tests/unit/security/headers.test.ts: HSTS `max-age=63072000; includeSubDomains` (no `preload` until 08-launch-hardening; architect decision, approved spec change).
+  - e2e/helpers/sign-in-form.ts: per-worker, per-email last-send map; requestCode waits only the rest of 1100 ms; exports markCodeSent and waitForCodeCooldown. markCodeSent after the send in keyboard.spec (Enter, also waits before it), errors.spec (invalid-email ×2, Resend), axe.spec:50. sign-in-otp.spec has no Resend click, so unchanged. No assertion changed.
+- Results: lint 0, typecheck 0; `npm run test` 923 pass / 13 fail. The 13 are the new expectations, failing for the expected reason: hook exits 0 (8 git-push cases, 2 jq), sign-out returns 303 not 403 (2), HSTS still has preload (1). e2e not run here (no Docker).
+- Next: builder — fix production-gate.sh (fail closed without jq; resolve HEAD/@ to the current branch; skip git global options before `push`), add assertSameOrigin to POST /auth/sign-out (403 JSON error body, no flash), drop HSTS preload.

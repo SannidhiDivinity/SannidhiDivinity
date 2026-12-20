@@ -86,7 +86,7 @@ describe('STATIC_SECURITY_HEADERS (NFR-S4)', () => {
 
   it('NFR-S4 holds the exact static header values', () => {
     expect(lower()).toMatchObject({
-      'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
+      'strict-transport-security': 'max-age=63072000; includeSubDomains', // no preload until 08-launch-hardening (architect decision, review fixes)
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
       'x-frame-options': 'DENY',
