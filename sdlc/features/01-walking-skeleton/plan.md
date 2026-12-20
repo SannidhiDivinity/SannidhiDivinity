@@ -139,6 +139,7 @@ Done = all six verification commands green in CI on the PR's last commit, eviden
 - Step 6 follow-up (builder, Raja-approved CI fix): `supabase/config.toml` `[inbucket]` → `[local_smtp]` (Supabase CLI 3.7.0). `auth.email.enable_signup` / `auth.sms.enable_signup` kept (deprecated → `enabled` in CLI v4, but `tests/unit/supabase/config.test.ts` asserts them).
 - Step 14 (builder): mobile shows one card per person-role pair (the same rows as the desktop table, restyled below 1024 px), not one card per person with several badges: a single DOM keeps every e2e text/role locator on one visible element at both widths. Helpers added: `src/server/http/validation.ts` (Zod → 400 fieldErrors, JSON/Idempotency-Key parsing), `src/app/admin/staff/types.ts`, `src/components/admin/staff/{grant-form,staff-list,types}.tsx`. `ConfirmDialog`: bottom sheet below 640 px, buttons stacked Cancel then destructive, Tab/Shift+Tab wrap (a native modal lets Tab leave for the browser UI). `Select`/`Textarea` accept a typed `ref`.
 - Step 14: C4 info note and success messages are toasts (`role="status"`, info tone for C4).
+- Flaky a11y fix (builder): `next.config.ts` sets `htmlLimitedBots: /.*/` (documented switch that disables streaming metadata). Cause: `requestOtp` sets the `next` cookie, so the action response re-renders /sign-in over RSC; with streaming metadata (default for normal browser UAs) the `<title>` lives in the streamed body and was briefly absent, giving axe `document-title` on step 2 (CI run 50664037712, passed on retry). Blocking metadata keeps `<title>` in `<head>` for every UA and every RSC refresh. Cost: responses wait for metadata; all current metadata is static, so no measurable delay. The cookie set is required (FR-2), so the re-render stays.
 
 ## Session log
 #### planner · plan · 2026-12-20
@@ -428,3 +429,8 @@ Done = all six verification commands green in CI on the PR's last commit, eviden
 #### orchestrator · notes · 2026-12-20
 - fc519d2 (test): config.test.ts accepts Supabase CLI 3.x `[local_smtp]`; Raja approved the change on a decision card (2026-12-20). Assertion unchanged (mail catcher enabled, no real SMTP).
 - Reviewer findings 1–5 fixed (62528b6 tests, d61eddd build). HSTS `preload` dropped until 08 launch-hardening (orchestrator decision; reversible). Finding 6: the PR body notes that this PR carries the founding product docs with Raja's approval.
+
+#### builder · flaky title · 2026-12-20
+- `next.config.ts`: `htmlLimitedBots: /.*/` → metadata is blocking for all user agents (see Deviations). No test paths touched.
+- Proof: lint 0, typecheck 0, unit 936/936, build ok. `next start` + Chrome UA: SSR `<title>Sign in · Sannidhi</title>` is inside `<head>`. Playwright script (/tmp, outside repo) with a MutationObserver from DOMContentLoaded through the step-1 action round-trip: 0 moments without a `<title>` (no Supabase env locally, so the action ended on the error page rather than step 2; title stayed present).
+- Next: verifier — CI full suite; watch a11y `sign-in code step (step 2)` across runs.
