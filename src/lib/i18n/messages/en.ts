@@ -161,6 +161,18 @@ export const messages = {
       server: "Couldn't save the change. Nothing was changed. Try again.",
     },
   },
+  // Error messages returned by /api/v1/** in { error: { code, message } } (spec §5.1).
+  api: {
+    errors: {
+      validation: 'Check the highlighted fields and try again.',
+      unauthenticated: 'Sign in to continue.',
+      forbidden: "You don't have permission to do that.",
+      forbiddenOrigin: 'This request came from another site and was refused.',
+      notFound: 'That item was not found.',
+      rateLimited: 'Too many requests. Please wait a minute, then try again.',
+      internal: 'Something went wrong on our side. Please try again.',
+    },
+  },
 } as const;
 
 export type Messages = typeof messages;

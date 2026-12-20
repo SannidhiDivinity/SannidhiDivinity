@@ -1,0 +1,95 @@
+# Supabase CLI config — LOCAL STACK ONLY (local dev + ephemeral CI stacks).
+# The hosted dev project is configured by Raja in the dashboard (spec §7); nothing here is pushed to it.
+project_id = "sannidhi"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17
+
+[db.pooler]
+enabled = false
+
+[db.migrations]
+enabled = true
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[realtime]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+api_url = "http://127.0.0.1"
+
+# Local mail catcher (Mailpit): every auth email sent by the local stack lands here, never in a real
+# inbox (NFR-PR3). e2e reads OTPs from its HTTP API.
+[inbucket]
+enabled = true
+port = 54324
+
+[storage]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+additional_redirect_urls = ["http://127.0.0.1:3000/**", "http://localhost:3000/**"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
+
+# Local only: the CLI defaults (2 emails/h, 30 sign-ins and verifications per 5 min per IP) would
+# throttle the e2e suite. Hosted projects keep Supabase's own limits.
+[auth.rate_limit]
+email_sent = 1000
+token_refresh = 1000
+sign_in_sign_ups = 1000
+token_verifications = 1000
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+secure_password_change = false
+# Local only (tests): the app's resend countdown (OTP_RESEND_SECONDS, CI = 2) must stay >= this.
+max_frequency = "1s"
+otp_length = 6
+otp_expiry = 600
+
+# Both templates use the same file: which one a first-time OTP user receives depends on the
+# confirmations setting, and each must show the 6-digit code.
+[auth.email.template.magic_link]
+subject = "Your Sannidhi sign-in code"
+content_path = "./supabase/templates/magic-link.html"
+
+[auth.email.template.confirmation]
+subject = "Your Sannidhi sign-in code"
+content_path = "./supabase/templates/magic-link.html"
+
+# Phone OTP is deferred until an SMS (DLT) provider is chosen.
+[auth.sms]
+enable_signup = false
+enable_confirmations = false
+
+[auth.mfa]
+max_enrolled_factors = 10

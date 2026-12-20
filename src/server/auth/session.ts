@@ -1,0 +1,82 @@
+// Server-side auth layer (spec §5.4, FR-5, NFR-P2, AC-10–14).
+// Identity comes from auth.getClaims() (JWT verified, never getSession()); roles are read from Postgres
+// on every call (AC-13), never from JWT claims or cookies.
+// Page sections redirect anon users to /sign-in and render 403 via forbidden(); API sections ('api.*')
+// throw AppError 401/403 for withErrors() to turn into JSON.
+import 'server-only';
+import { forbidden, redirect } from 'next/navigation';
+import { messages } from '@/lib/i18n/messages/en';
+import { canAccess, isApiSection, sectionPath, type AdminSection } from '@/lib/auth/permissions';
+import { STAFF_ROLES, type StaffRole } from '@/lib/validation/staff-roles';
+import { AppError, fromPostgrest } from '@/server/http/errors';
+import { createClient, type Db } from '@/server/supabase/server';
+
+export type CurrentUser = { id: string; email: string | null };
+export type Ctx = { user: CurrentUser; supabase: Db };
+export type StaffCtx = Ctx & { roles: StaffRole[] };
+
+async function claimsUser(supabase: Db): Promise<CurrentUser | null> {
+  try {
+    const { data, error } = await supabase.auth.getClaims();
+    const claims = data?.claims;
+    if (error || !claims || typeof claims.sub !== 'string' || claims.sub.length === 0) return null;
+    return { id: claims.sub, email: typeof claims.email === 'string' && claims.email ? claims.email : null };
+  } catch {
+    // Auth unreachable: render signed out rather than fail the page (Part B §3).
+    return null;
+  }
+}
+
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  try {
+    return await claimsUser(await createClient());
+  } catch {
+    return null;
+  }
+}
+
+export async function getMyRoles(supabase: Db, userId?: string): Promise<StaffRole[]> {
+  const id = userId ?? (await claimsUser(supabase))?.id;
+  if (!id) return [];
+  const { data, error } = await supabase.from('staff_roles').select('role').eq('user_id', id);
+  if (error) throw fromPostgrest(error);
+  const known: readonly string[] = STAFF_ROLES;
+  return (data ?? []).map((r) => r.role as string).filter((r): r is StaffRole => known.includes(r));
+}
+
+function signInUrl(next?: string): string {
+  return next ? `/sign-in?next=${encodeURIComponent(next)}` : '/sign-in';
+}
+
+async function userOrNull(): Promise<Ctx | null> {
+  const supabase = await createClient();
+  const user = await claimsUser(supabase);
+  return user ? { user, supabase } : null;
+}
+
+export async function requireUser(opts?: { next?: string }): Promise<Ctx> {
+  const ctx = await userOrNull();
+  if (!ctx) redirect(signInUrl(opts?.next));
+  return ctx;
+}
+
+export async function requireStaff(): Promise<StaffCtx> {
+  const ctx = await requireUser({ next: '/admin' });
+  const roles = await getMyRoles(ctx.supabase, ctx.user.id);
+  if (roles.length === 0) forbidden();
+  return { ...ctx, roles };
+}
+
+export async function requireRole(section: AdminSection): Promise<StaffCtx> {
+  if (isApiSection(section)) {
+    const ctx = await userOrNull();
+    if (!ctx) throw new AppError('UNAUTHENTICATED', 401, messages.api.errors.unauthenticated);
+    const roles = await getMyRoles(ctx.supabase, ctx.user.id);
+    if (!canAccess(roles, section)) throw new AppError('FORBIDDEN', 403, messages.api.errors.forbidden);
+    return { ...ctx, roles };
+  }
+  const ctx = await requireUser({ next: sectionPath(section) });
+  const roles = await getMyRoles(ctx.supabase, ctx.user.id);
+  if (!canAccess(roles, section)) forbidden();
+  return { ...ctx, roles };
+}
