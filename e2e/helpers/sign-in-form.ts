@@ -23,7 +23,13 @@ export function signInPath(next?: string): string {
 }
 
 /** Step 1 through the UI; returns the email Mailpit received (code + /auth/confirm link). @local-mail only. */
+// Supabase Auth allows one code per email per `max_frequency` (supabase/config.toml, 1 s locally).
+// The previous test on this worker may have sent a code to the same fixture email moments ago
+// (by requestCode, keyboard Enter or Resend), so wait out that window before sending. Not a retry.
+const OTP_COOLDOWN_MS = 1_100;
+
 export async function requestCode(page: Page, email: string, next?: string): Promise<SignInEmail> {
+  await page.waitForTimeout(OTP_COOLDOWN_MS);
   await deleteMessagesTo(email);
   const since = new Date();
   await page.goto(signInPath(next));

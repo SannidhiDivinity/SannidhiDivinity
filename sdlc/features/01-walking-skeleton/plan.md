@@ -398,3 +398,9 @@ Done = all six verification commands green in CI on the PR's last commit, eviden
   - [Uncertain] The drift awk parses the CLI 3.x `migration list` table (`Local | Remote | Time`); first real run on dev confirms. The first hosted run writes the fixture users' roles (a few audit rows) once; stated in deploy-dev.md.
   - [Uncertain] AC-33 notify and AC-35 need Raja's setup (deploy-dev.md) and one dispatch run.
 - Next: verifier — check steps 17–19
+
+#### verifier + orchestrator · flaky sign-in tests · 2026-12-20
+- Read: CI runs 50662009476 and 50662507198 (green, 10 tests flaky, the same 10 both times).
+- Root cause (verifier): Supabase per-email OTP cooldown (`max_frequency = "1s"`). The previous test on the same worker sent a code to the same fixture email < 1 s earlier, so GoTrue returned 429 (`over_email_send_rate_limit`) and the app correctly stayed on step 1.
+- Produced: test-helper fix in e2e/helpers/sign-in-form.ts: `requestCode` waits out the 1.1 s cooldown before sending. No assertion changed; the server cooldown stays real.
+- Next: verifier — confirm 0 flaky in the next CI run; reviewer — PR review.
