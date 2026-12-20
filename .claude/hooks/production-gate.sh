@@ -12,6 +12,12 @@ set -o pipefail
 B='(^|[^[:alnum:]_])'   # start-of-word
 E='([^[:alnum:]_-]|$)'  # end-of-word
 
+# Without jq the command cannot be read, so fail closed (deny) rather than allow everything.
+if ! command -v jq >/dev/null 2>&1; then
+  echo "production-gate: blocked. jq is not installed, so this hook cannot check the command; install jq (e.g. brew install jq)." >&2
+  exit 2
+fi
+
 input=$(cat)
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
 [ "$tool" = "Bash" ] || exit 0
@@ -34,32 +40,48 @@ segments=$(printf '%s\n' "$cmd" | awk '{ gsub(/&&|[|][|]|;|[|]/, "\n"); print }'
 
 has() { printf '%s\n' "$1" | grep -Eq -- "$2"; }
 
-# git push whose destination is main (explicit refspec, or no refspec while the current branch is main).
+# git push whose destination is main: an explicit refspec (src or src:dst) naming main, HEAD/@ (or no refspec)
+# while the current branch is main. Git global options before `push` (-C dir, -c k=v, --git-dir, --work-tree)
+# are skipped; -C/--git-dir/--work-tree are honoured when reading the current branch.
 pushes_to_main() {
-  local seg="$1" tok after_push=0 skip_next=0 remote="" refspecs=() dst
+  local seg="$1" tok state=0 skip_next="" remote="" dst cur="" n=0
+  local gitopts=() refspecs=()
   # shellcheck disable=SC2086
   set -f; set -- $seg; set +f
-  local prev=""
   for tok in "$@"; do
-    if [ $after_push -eq 0 ]; then
-      [ "$prev" = "git" ] && [ "$tok" = "push" ] && after_push=1
-      prev="$tok"; continue
+    if [ -n "$skip_next" ]; then
+      case "$skip_next" in -C|--git-dir|--work-tree) gitopts+=("$skip_next" "$tok") ;; esac
+      skip_next=""; continue
     fi
-    if [ $skip_next -eq 1 ]; then skip_next=0; continue; fi
-    case "$tok" in
-      -o|--push-option|--repo|--receive-pack|--exec) skip_next=1; continue ;;
-      -*) continue ;;
+    case $state in
+      0) case "$tok" in git|*/git) state=1; gitopts=() ;; esac ;;
+      1) # between `git` and its subcommand
+        case "$tok" in
+          -C|-c|--git-dir|--work-tree|--namespace|--exec-path) skip_next="$tok" ;;
+          --git-dir=*|--work-tree=*) gitopts+=("$tok") ;;
+          -*) ;;
+          push) state=2 ;;
+          *) state=0 ;;
+        esac ;;
+      2) # after `push`
+        case "$tok" in
+          -o|--push-option|--repo|--receive-pack|--exec) skip_next="x" ;;
+          -*) ;;
+          *) if [ -z "$remote" ]; then remote="$tok"; else refspecs+=("$tok"); fi ;;
+        esac ;;
     esac
-    if [ -z "$remote" ]; then remote="$tok"; else refspecs+=("$tok"); fi
   done
-  [ $after_push -eq 1 ] || return 1
-  if [ ${#refspecs[@]} -eq 0 ]; then
-    [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "main" ] && return 0
+  [ $state -eq 2 ] || return 1
+  cur=$(git ${gitopts[@]+"${gitopts[@]}"} rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+  n=${#refspecs[@]}
+  if [ "$n" -eq 0 ]; then
+    [ "$cur" = "main" ] && return 0
     return 1
   fi
   for tok in "${refspecs[@]}"; do
     tok="${tok#+}"
     dst="${tok##*:}"
+    case "$dst" in HEAD|@) dst="$cur" ;; esac
     case "$dst" in main|refs/heads/main) return 0 ;; esac
   done
   return 1
@@ -79,7 +101,7 @@ while IFS= read -r seg; do
   if [ -n "$prod_ref" ] && has "$seg" '(^|[[:space:]/])(supabase|psql)([[:space:]]|$)' && printf '%s' "$seg" | grep -Fq -- "$prod_ref"; then
     deny "This supabase/psql command names the production project."
   fi
-  if has "$seg" "${B}git[[:space:]]+push${E}" && pushes_to_main "$seg"; then deny "Pushing to main bypasses the PR and CI."; fi
+  if has "$seg" "${B}git${E}" && has "$seg" "${B}push${E}" && pushes_to_main "$seg"; then deny "Pushing to main bypasses the PR and CI."; fi
   # ---- ask (remember the first reason; keep scanning in case a later command is denied) ----
   [ -n "$ask_reason" ] && continue
   if has "$seg" "${B}supabase[[:space:]]+db[[:space:]]+push${E}" && ! has "$seg" "[[:space:]]--local${E}"; then

@@ -1,7 +1,8 @@
 // NFR-S4 security headers. The proxy sets STATIC_SECURITY_HEADERS and a per-request nonce CSP on every response.
 
+// HSTS without `preload` until 08-launch-hardening decides on preload-list submission.
 export const STATIC_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',

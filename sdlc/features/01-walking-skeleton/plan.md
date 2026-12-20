@@ -414,3 +414,13 @@ Done = all six verification commands green in CI on the PR's last commit, eviden
   - e2e/helpers/sign-in-form.ts: per-worker, per-email last-send map; requestCode waits only the rest of 1100 ms; exports markCodeSent and waitForCodeCooldown. markCodeSent after the send in keyboard.spec (Enter, also waits before it), errors.spec (invalid-email ×2, Resend), axe.spec:50. sign-in-otp.spec has no Resend click, so unchanged. No assertion changed.
 - Results: lint 0, typecheck 0; `npm run test` 923 pass / 13 fail. The 13 are the new expectations, failing for the expected reason: hook exits 0 (8 git-push cases, 2 jq), sign-out returns 303 not 403 (2), HSTS still has preload (1). e2e not run here (no Docker).
 - Next: builder — fix production-gate.sh (fail closed without jq; resolve HEAD/@ to the current branch; skip git global options before `push`), add assertSameOrigin to POST /auth/sign-out (403 JSON error body, no flash), drop HSTS preload.
+
+#### builder · review fixes · 2026-12-20
+- Read: CLAUDE.md, plan.md (tester · review fixes), tests in 62528b6, production-gate.sh, sign-out route, origin.ts, headers.ts.
+- Produced (source only, no test paths touched):
+  - .claude/hooks/production-gate.sh: fails closed when jq is missing (exit 2, stderr names jq). `pushes_to_main` now skips git global options before `push` (-C, -c, --git-dir, --work-tree, --namespace, --exec-path), resolves HEAD/@ destinations and bare `git push` to the current branch via `git [-C dir|--git-dir|--work-tree] rev-parse --abbrev-ref HEAD` in the hook's cwd, and denies any refspec whose destination is main (incl. HEAD:main, refs/heads/main). Still bash 3.2 / BSD-tool portable (no `\b`, no assoc arrays, empty-array-safe expansion).
+  - src/app/auth/sign-out/route.ts: assertSameOrigin first; failure → errorResponse (403 FORBIDDEN_ORIGIN JSON), no endSession, no flash cookie. Same-origin path unchanged.
+  - src/server/security/headers.ts: HSTS `max-age=63072000; includeSubDomains`.
+- Deviations: HSTS `preload` dropped (orchestrator decision; preload waits for 08-launch-hardening).
+- Results: lint 0, typecheck 0, `npm run test` 936/936 pass (hook tests 68/68, sign-out-route 3/3, headers 12/12). test:db / test:e2e / build not run here (no Docker); 1 fix attempt used.
+- Next: verifier — full suite in CI (e2e sign-out relies on the browser sending Origin on the form POST).
