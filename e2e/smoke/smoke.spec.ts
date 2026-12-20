@@ -105,7 +105,7 @@ test.describe('smoke', () => {
       expect(csp).toContain("base-uri 'self'");
       expect(csp).toContain("form-action 'self'");
       expect(csp).not.toContain('unsafe-eval'); // production build (next start / Vercel)
-      expect(h['strict-transport-security']).toBe('max-age=63072000; includeSubDomains; preload');
+      expect(h['strict-transport-security']).toBe('max-age=63072000; includeSubDomains');
       expect(h['x-content-type-options']).toBe('nosniff');
       expect(h['referrer-policy']).toBe('strict-origin-when-cross-origin');
       expect(h['x-frame-options']).toBe('DENY');
