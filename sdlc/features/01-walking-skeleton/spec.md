@@ -51,6 +51,7 @@ Fixture users (all `@sannidhi.test`): `e2e-customer`, `e2e-store-admin`, `e2e-in
 - **AC-4 Bad input.** Given the sign-in form, when the email is malformed, then a field error shows and no auth request is made. When the code is wrong or expired, then "That code is wrong or has expired" shows, no session is created, and the user can request a new code. Supabase rate-limit errors map to `RATE_LIMITED` with a "wait and try again" message.
 - **AC-5 Open-redirect safe.** Given `next` = `https://evil.example`, `//evil.example`, `/\evil`, or any value not starting with a single `/`, when sign-in completes, then the user lands on `/`.
 - **AC-6 Sign-out.** Given a signed-in user, when they choose Sign out, then Supabase sign-out runs, the auth cookies are cleared, they land on `/`, and a later `GET /admin` redirects to `/sign-in?next=%2Fadmin`.
+- **AC-38 Signed-in visit to sign-in (C7).** Given a signed-in user (customer or staff), when they request `/sign-in` (with or without `next`), then the server redirects them to `/` (307) without rendering the form and without calling Supabase Auth to send a code. `next` is ignored here.
 
 ### US-2 Profile on sign-up
 - **AC-7** Given a new email, when Supabase creates the `auth.users` row (first sign-in), then exactly one `public.profiles` row exists with `id = auth.users.id`, `email` copied, `preferred_locale = 'en'`, and no `staff_roles` rows.
@@ -344,6 +345,63 @@ drop function if exists public.handle_new_user(), public.handle_user_email_chang
 drop type if exists public.staff_role;
 ```
 Rolling back destroys the audit history. On dev, take a `pg_dump` of `public.audit_log` first.
+
+**C3 delta (architect, plan review 2026-12-20).** Part of the same migration file `20261220000100_identity.sql`, not a second migration. Fold (a) and (b) into the `audit_log` block, replace the `audit_staff_role_change()` body above with (c), add (d) and (e) after it. Shown as `alter`/`create or replace` only to make the change readable.
+```sql
+-- (a) revoke reason (C3); trimmed by revoke_staff_role, null for grants and service_role/database revokes
+alter table public.audit_log add column reason text
+  check (reason is null or char_length(reason) between 5 and 500);
+
+-- (b) entity lookup (zero-growth rule 5); keeps audit_log_created_at_idx and audit_log_subject_idx
+create index audit_log_entity_idx on public.audit_log (entity_type, entity_id);
+
+-- (c) audit trigger: stores the reason on revoke; an app (auth.uid() not null) revoke without one is refused,
+--     so a direct PostgREST DELETE by a store_admin cannot skip C3
+create or replace function public.audit_staff_role_change() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_actor  uuid := auth.uid();
+  v_source text := case when v_actor is not null then 'app'
+                        else coalesce(nullif(auth.jwt() ->> 'role', ''), 'database') end;
+  v_row    public.staff_roles := case when tg_op = 'DELETE' then old else new end;
+  v_reason text := case when tg_op = 'DELETE'
+                        then nullif(current_setting('sannidhi.audit_reason', true), '') end;
+begin
+  if tg_op = 'DELETE' and v_actor is not null and v_reason is null then
+    raise exception 'REASON_REQUIRED' using errcode = 'P0001';
+  end if;
+  insert into public.audit_log (actor_id, action, entity_type, entity_id, subject_user_id, details, reason)
+  values (v_actor,
+          case when tg_op = 'INSERT' then 'staff_role.granted' else 'staff_role.revoked' end,
+          'staff_roles', v_row.id, v_row.user_id,
+          jsonb_build_object('role', v_row.role, 'source', v_source),
+          v_reason);
+  return v_row;
+end $$;
+
+-- (d) revoke with reason: one call = one PostgREST transaction, so the reason and the delete share it.
+--     SECURITY INVOKER: RLS (staff_roles_delete_admin) and the last-admin guard decide; returns null when
+--     the id is unknown or not deletable by the caller (service maps null → 404 NOT_FOUND).
+create function public.revoke_staff_role(p_id uuid, p_reason text) returns uuid
+language plpgsql security invoker set search_path = '' as $$
+declare
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_id     uuid;
+begin
+  if char_length(v_reason) not between 5 and 500 then
+    raise exception 'REASON_REQUIRED' using errcode = 'P0001';
+  end if;
+  perform set_config('sannidhi.audit_reason', v_reason, true);
+  delete from public.staff_roles where id = p_id returning id into v_id;
+  perform set_config('sannidhi.audit_reason', '', true);
+  return v_id;
+end $$;
+
+-- (e) privileges
+revoke execute on function public.revoke_staff_role(uuid, text) from public, anon;
+grant execute on function public.revoke_staff_role(uuid, text) to authenticated;
+```
+Error mapping: P0001 `REASON_REQUIRED` → 400 `VALIDATION_FAILED` with `details.fieldErrors.reason`. Service: `revokeStaffRole(db, id, reason)` calls `db.rpc('revoke_staff_role', { p_id, p_reason })`; `DELETE /api/v1/admin/staff-roles/{id}` takes body `{ reason }` (Zod `trim().min(5).max(500)`, strict). Rollback adds `public.revoke_staff_role(uuid, text)` to its `drop function` list. The reason is free text typed by staff: the UI helper says it is saved in the audit log, and it must not be used to hold customer contact details (NFR-PR1).
 
 ## 5. API & interfaces
 
