@@ -68,8 +68,9 @@ describe('supabase/config.toml (spec §6.4)', () => {
   });
 
   it('NFR-PR3 the local mail catcher is enabled (Mailpit/Inbucket) so .test addresses never get real mail', () => {
-    const mail = (at('inbucket') ?? at('mailpit')) as TomlTable | undefined;
-    expect(mail, '[inbucket] or [mailpit] section').toBeDefined();
+    // Supabase CLI 3.x renamed [inbucket] to [local_smtp] (Raja approved this test change, 2026-12-20).
+    const mail = (at('local_smtp') ?? at('inbucket') ?? at('mailpit')) as TomlTable | undefined;
+    expect(mail, '[local_smtp], [inbucket] or [mailpit] section').toBeDefined();
     expect(mail?.enabled).toBe(true);
     expect(at('auth.email.smtp.enabled') === true).toBe(false);
   });
