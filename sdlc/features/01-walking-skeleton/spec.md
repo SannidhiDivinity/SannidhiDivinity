@@ -1,5 +1,5 @@
 # Spec: Walking skeleton
-Intent: ./intent.md · Status: draft (Raja answered D1–D6; awaiting approval) · Date: 2026-12-20
+Intent: ./intent.md · Status: approved (Raja, 2026-12-20; colours/logo from mockup to follow) · Date: 2026-12-20
 Merged by the orchestrator from three role drafts: Part A technical (architect), Part B UX flows & screens (designer, with sdlc/product/references/ui-reference.md), Part C test strategy (tester).
 Holds on approval: architecture lock and schema lock.
 

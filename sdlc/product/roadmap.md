@@ -1,9 +1,9 @@
 # Roadmap: Sannidhi
-Updated: 2026-12-20 · Architecture lock: none · Schema lock: none
+Updated: 2026-12-20 · Architecture lock: 01-walking-skeleton · Schema lock: 01-walking-skeleton
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| 01 | walking-skeleton | Next.js + Supabase scaffold, brand, sign-in (email + phone OTP), staff roles + RLS, admin shell, CI + regression workflow + evidence, deployed to dev | — | — | auth, profiles, staff_roles, audit_log, layout, CI | yes | — | R1 | planned |
+| 01 | walking-skeleton | Next.js + Supabase scaffold, brand, sign-in (email; phone OTP deferred), staff roles + RLS, admin shell, CI + regression workflow + evidence, deployed to dev | — | — | auth, profiles, staff_roles, audit_log, layout, CI | yes | — | R1 | in-progress |
 | 02 | catalogue-inventory | Categories, products, variants, images, inventory with no-oversell reserve function, stock ledger; storefront home, listing, search, filters, product page | Orders/week | 01 | categories, products, product_variants, inventory_levels, stock_movements, storefront pages | yes (schema) | — | R1 | planned |
 | 03 | admin-catalogue | Admin CRUD for categories, products, variants, images and prices; stock receive/adjust with reason; low-stock list; bulk price update | Fulfilment accuracy | 02 | admin screens, same tables as 02 | no | — | R1 | planned |
 | 04 | poojas-kits | Poojas, kits, tiers, both pricing modes (fixed / calculated ± discount), components, margin check, kit availability, admin kit CRUD | Kit share of orders | 02, 03 | poojas, kits, kit_tiers, kit_tier_components, admin | yes (schema) | — | R2 | planned |
