@@ -1,5 +1,5 @@
 # Plan: Walking skeleton
-Spec: ./spec.md · Status: draft
+Spec: ./spec.md · Status: approved (Raja, 2026-12-20)
 
 Resolutions applied from the spec (they override Parts A–C): C1 `/auth/confirm` · C2 pages for both `/admin/kits` (SA) and `/admin/priests` (SA, PC); `/admin/bookings` = SA, PC, PR · C3 revoke reason ≥ 5 chars stored in `audit_log.reason` · C4 duplicate grant = 200 + info note · C5 one message "That code is wrong or has expired" · C6 axe: serious/critical fail CI · C7 signed-in `/sign-in` → `/` (AC-38) · C8 regression also runs unit + pgTAP · C9 drift compare only · Zero-growth hosted test data (§ in spec) overrides spec §7 step 8 and Part C §4 "audit rows accumulate".
 Copy: where an AC gives text, `en.ts` uses the AC text; otherwise designer copy. Tests assert strings imported from `en.ts`.
