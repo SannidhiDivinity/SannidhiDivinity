@@ -1,4 +1,4 @@
-# Architecture: Sanidhi
+# Architecture: Sannidhi
 Status: approved · Updated: 2026-12-20
 
 ## Stack

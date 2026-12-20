@@ -1,4 +1,4 @@
-# UI reference: Sanidhi
+# UI reference: Sannidhi
 Owner: Raja · Author: Claude (designer) · Status: draft for approval · Updated: 2026-12-20
 
 Short brand and UI rules every feature follows. Feature specs reference this file instead of repeating it.

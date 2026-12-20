@@ -6,7 +6,7 @@ Roadmap item: 01-walking-skeleton · Release: R1 · Moves product metric: none d
 Nothing exists yet. Every later feature (catalogue, kits, checkout, priests) needs the same base: a deployable app, a way for staff to sign in with the right permissions, and a test pipeline that proves each change didn't break earlier work. Building those inside feature 02 would mix plumbing risk with business risk and make the first real feature slow to review.
 
 ## Proposed outcome
-A branded Sanidhi app that:
+A branded Sannidhi app that:
 - shows a mobile-first storefront home (maroon/gold/ivory, serif headings) with a placeholder "catalogue coming soon" section;
 - lets customers and staff create an account and sign in and out with email (one-time code or magic link);
 - protects /admin so only users with a staff role can enter, and shows a role-aware admin shell (empty sections for later features);

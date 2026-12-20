@@ -1,5 +1,5 @@
 # Spec: Walking skeleton
-Intent: ./intent.md · Status: draft · Date: 2026-12-20
+Intent: ./intent.md · Status: draft (Raja answered D1–D6; awaiting approval) · Date: 2026-12-20
 Merged by the orchestrator from three role drafts: Part A technical (architect), Part B UX flows & screens (designer, with sdlc/product/references/ui-reference.md), Part C test strategy (tester).
 Holds on approval: architecture lock and schema lock.
 
@@ -18,13 +18,22 @@ Where roles disagree, both positions are given with the orchestrator's proposed 
 | C8 | Regression scope | regression.yml runs e2e, smoke, drift, hosted checks | add unit + pgTAP | Add unit + pgTAP, matching the approved policy |
 | C9 | Nightly migration check on dev | compare only, fail on drift; applying stays a manual, approved step | — | Compare only. Policy wording to change on approval (architecture lock) |
 
-Decisions needed from Raja (not role conflicts):
-- D1 Brand spelling: **"Sanidhi"** (as briefed) or **"Sannidhi"** (as in the repo/org name)?
-- D2 Fonts and colours: Noto Serif headings / Noto Sans body (both have Tamil siblings), maroon #7A1F2B, gold #E2B857, ivory #FFFBF2. All text pairs pass WCAG AA. Or do you have a logo/brand colours?
-- D3 Nightly regression on dev creates fixture users (`e2e-*@sanidhi.test`) and audit rows, which are append-only, so they accumulate (ids and roles only, no personal data). OK?
-- D4 Email: Supabase's built-in email is fine for dev but rate-limited; a real SMTP provider is needed before the R1 prod release.
-- D5 Vercel: production branch set to `release`, so merges to main deploy to dev only.
-- D6 TypeScript pinned to 6.0.3 (current 7.x not yet supported by Next's ESLint config).
+Raja's decisions (2026-12-20):
+- D1 Brand: **Sannidhi** (all docs updated; fixture domain `sannidhi.test`).
+- D2 Fonts: Noto Serif / Noto Sans approved. Look, feel and logo follow Raja's mockup; colour tokens in ui-reference.md are replaced by values taken from the mockup once it is in the repo (`sdlc/product/references/`).
+- D3 Raja does not want the dev database to grow or to hurt performance. Resolved by the **Zero-growth hosted test data** rules below, which override any conflicting line in Parts A and C.
+- D4 Supabase built-in email is fine for now (rate limits accepted; revisit before public launch).
+- D5 Vercel production branch `release`: approved.
+- D6 TypeScript pinned to 6.0.3.
+- C9 (nightly applies migrations or only compares): not answered; the safer default, **compare only**, is used.
+
+### Zero-growth hosted test data (overrides Parts A and C)
+1. **Every data-writing test runs only on an ephemeral database** (local Supabase stack or the per-job stack in CI), which is thrown away after the run. This covers role grants/revokes, audit rows, the last-admin race and profile creation. They are tagged `@writes` and are excluded from every hosted run (`--grep-invert @writes`).
+2. **Hosted dev/staging runs are read-mostly:** smoke, page access per role, and sign-in. They use a **fixed set of fixture users** (one per role, `e2e-<role>@sannidhi.test`), created once by an idempotent setup step that only inserts what is missing. No new users per run, no role changes, so **no audit rows are written on hosted databases**.
+3. **Sign-in sessions are cleaned up:** every hosted test that signs in signs out at the end (global teardown revokes the fixture users' sessions), so auth session and refresh-token rows do not pile up.
+4. **Guard:** a teardown check counts rows in profiles, staff_roles and audit_log before and after the hosted run and fails the run if any grew. This makes growth visible the night it happens.
+5. **Performance:** audit_log gets an index on (created_at) and (entity, entity_id); it only grows from real staff actions. Partitioning or archiving is revisited if it passes ~1M rows.
+6. The manual dev purge script stays as a safety net for fixture users only, run with Raja's OK.
 
 ---
 
@@ -33,7 +42,7 @@ Decisions needed from Raja (not role conflicts):
 ## 1. User stories & acceptance criteria
 
 Principals used below: **anon** (signed out), **customer** (signed in, no staff role), and the five staff roles: **SA** store_admin, **IO** inventory_operator, **FO** fulfilment_operator, **PC** priest_coordinator, **PR** prohithar.
-Fixture users (all `@sanidhi.test`): `e2e-customer`, `e2e-store-admin`, `e2e-inventory`, `e2e-fulfilment`, `e2e-priest-coord`, `e2e-prohithar`, `e2e-grant-target`.
+Fixture users (all `@sannidhi.test`): `e2e-customer`, `e2e-store-admin`, `e2e-inventory`, `e2e-fulfilment`, `e2e-priest-coord`, `e2e-prohithar`, `e2e-grant-target`.
 
 ### US-1 Email sign-in and sign-out (customers and staff)
 - **AC-1 Request code.** Given anon on `/sign-in`, when they submit a valid email, then Supabase Auth sends one email holding a 6-digit code and a magic link, the page switches to code entry for that email, and the response looks the same whether or not the account exists (no account probing).
@@ -109,7 +118,7 @@ Fixture users (all `@sanidhi.test`): `e2e-customer`, `e2e-store-admin`, `e2e-inv
 
 ## 2. Functional requirements
 - **FR-1** Email OTP sign-in only, via `signInWithOtp({ email, options: { shouldCreateUser: true } })` and `verifyOtp({ email, token, type: 'email' })`. Magic links land on `GET /auth/confirm` and call `verifyOtp({ token_hash, type })`. The password and phone providers are disabled.
-- **FR-2** `next` is validated by `safeNext()` (it must match `^/(?!/|\\)`, max 512 chars, else `/`). It is stored in an httpOnly, SameSite=Lax, 10-min cookie `sanidhi_next` when the code is requested, and read and cleared on verify or confirm.
+- **FR-2** `next` is validated by `safeNext()` (it must match `^/(?!/|\\)`, max 512 chars, else `/`). It is stored in an httpOnly, SameSite=Lax, 10-min cookie `sannidhi_next` when the code is requested, and read and cleared on verify or confirm.
 - **FR-3** Sign-out is a server action that calls `supabase.auth.signOut()` and redirects to `/`.
 - **FR-4** A trigger on `auth.users` creates `profiles` rows. The app never inserts profiles.
 - **FR-5** Admin access: the proxy does a coarse redirect of anon users away from `/admin/**`. The admin layout calls `requireStaff()`, each page calls `requireRole(section)`, and each route handler calls `requireRole` before doing anything. Denied pages render `<AccessDenied/>` with status 403.
@@ -142,7 +151,7 @@ Fixture users (all `@sanidhi.test`): `e2e-customer`, `e2e-store-admin`, `e2e-inv
 
 **Privacy**
 - NFR-PR1: Personal data stored is email and an optional display name only. Audit `details` hold ids and role, never email.
-- NFR-PR2: Fixtures use only `@sanidhi.test` addresses and made-up names. Real customer data never goes in fixtures, seeds or tests (architecture policy).
+- NFR-PR2: Fixtures use only `@sannidhi.test` addresses and made-up names. Real customer data never goes in fixtures, seeds or tests (architecture policy).
 - NFR-PR3: **`.test` addresses never get real mail.** Locally, Supabase routes all auth email to its built-in mail catcher (Mailpit, historically Inbucket, at the `supabase status` "Mailpit/Inbucket URL", default `http://127.0.0.1:54324`). e2e tests read the OTP from its HTTP API. Against hosted dev and staging, tests **never submit the email form**. They get a token via `auth.admin.generateLink({ type: 'magiclink', email })`, which sends no email, and open `/auth/confirm`. This protects the hosted project's email sender reputation, since bounces to `.test` can get a project's built-in SMTP restricted.
 - NFR-PR4: [Uncertain] India DPDP Act 2023: a privacy notice and consent text are needed before real customers sign up (R1 release checklist item, not built in 01).
 
@@ -521,7 +530,7 @@ regression:summary: tsx scripts/regression-summary.ts
 - vars: `BASE_URL` (the dev branch URL) and `SUPABASE_PROJECT_REF`
 - secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` and `VERCEL_AUTOMATION_BYPASS_SECRET`
 
-The service-role key is needed to create the fixture users and fetch magic-link tokens without sending mail. The access token and DB password are needed for the drift check. Fixture users are `e2e-*@sanidhi.test` and are created by the job. `prod` later holds only `BASE_URL` (and the bypass secret if one is used).
+The service-role key is needed to create the fixture users and fetch magic-link tokens without sending mail. The access token and DB password are needed for the drift check. Fixture users are `e2e-*@sannidhi.test` and are created by the job. `prod` later holds only `BASE_URL` (and the bypass secret if one is used).
 
 **Steps for Raja.** Each step that touches the dev Supabase project needs his OK, given here as the act of doing it or approving it.
 1. **Vercel:** import `SannidhiDivinity/SannidhiDivinity`, framework Next.js, Node 24. In Settings → Git, set the Production Branch to `release` [Uncertain on the name], so that merges to `main` produce Preview deployments (dev) until the R1 release gate exists.
@@ -531,7 +540,7 @@ The service-role key is needed to create the fixture users and fetch magic-link 
 5. **Dev Supabase → migration (OK needed):** after the PR is green, apply `20261220000100_identity.sql`, either by Raja running `supabase link --project-ref <ref> && supabase db push`, or by Claude after his explicit OK (the production-gate hook prompts).
 6. **GitHub → Settings → Environments:** create `dev` with the vars and secrets above. Create `prod` (empty for now) with Raja as required reviewer. In branch protection on `main`, require the `ci-result` check.
 7. **First admin:** Raja signs in once on dev, then runs `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npm run grant:admin -- --email <his email>`.
-8. **One-time OK:** the nightly creates `e2e-*@sanidhi.test` users and writes audit rows in dev. Audit rows are append-only, so they accumulate (a few per night).
+8. **One-time OK:** the nightly creates `e2e-*@sannidhi.test` users and writes audit rows in dev. Audit rows are append-only, so they accumulate (a few per night).
 
 ## 8. Proposed architecture changes (this feature holds the architecture lock)
 1. **Auth:** `architecture.md` says "Auth (email + phone OTP)". Change it to "email OTP / magic link now. Phone OTP deferred until the SMS (DLT) provider is chosen", per intent decision 1.
@@ -590,10 +599,10 @@ Accessible names below are the contract for Playwright `getByRole` locators (tes
 **Entry points:** direct URL, logo link from any page, after sign-in/sign-out.
 
 **Layout — mobile (360 px):**
-1. Header (maroon-800, 56 px): wordmark "Sanidhi" (serif, ivory, link "Sanidhi home") left; right: "Sign in" link (signed out) or AccountMenu button (signed in). Nav "Menu" button opens a drawer with: Home, Poojas & kits (Coming soon badge), Book a priest (Coming soon badge). Landmark `<header>` + `<nav aria-label="Main">`.
+1. Header (maroon-800, 56 px): wordmark "Sannidhi" (serif, ivory, link "Sannidhi home") left; right: "Sign in" link (signed out) or AccountMenu button (signed in). Nav "Menu" button opens a drawer with: Home, Poojas & kits (Coming soon badge), Book a priest (Coming soon badge). Landmark `<header>` + `<nav aria-label="Main">`.
 2. Hero (ivory-50, gold kolam border decorative): h1 "Everything for your pooja, in one trusted place"; one line body; no CTA that goes nowhere — secondary CTA "Sign in to get updates" only when signed out.
 3. "Catalogue coming soon" section: Card with EmptyState (deepam icon aria-hidden), h2 "Our catalogue is on its way", text "Pooja items, kits and priest booking are coming soon to Chennai."
-4. Footer (ivory-100): store name, "© 2026 Sanidhi", links placeholders hidden until real pages exist (no dead links).
+4. Footer (ivory-100): store name, "© 2026 Sannidhi", links placeholders hidden until real pages exist (no dead links).
 
 **Desktop (≥1024):** nav items inline in header (no drawer); hero two columns (text left, decorative motif right); content max 1200 px.
 
@@ -689,7 +698,7 @@ Accessible names below are the contract for Playwright `getByRole` locators (tes
 | Empty | Never fully empty (the viewer is a store_admin); if only the viewer: list shows them + note "You're the only staff member. Grant a role to add someone." |
 | Loading | List: 3 skeleton cards (static under reduced motion) with `aria-busy`. Grant/Revoke buttons: inline spinner, disabled only while their own request runs. |
 | Error: invalid email | Inline "Enter an email address like name@example.com." |
-| Error: no account | Inline "No account uses this email yet. Ask them to sign in once at Sanidhi, then grant the role." |
+| Error: no account | Inline "No account uses this email yet. Ask them to sign in once at Sannidhi, then grant the role." |
 | Error: already has role | Inline "x@example.test is already an Inventory operator." |
 | Error: no role chosen | Inline on Select "Choose a role." |
 | Error: last store admin | Revoke button for the only remaining store_admin role is replaced by text "Last store admin — can't be revoked" (server enforces too; if server refuses, dialog shows alert with same text). |
@@ -703,7 +712,7 @@ Self-revoke of a non-last store_admin role is allowed but dialog adds the line "
 ## 8. No-permission page (HTTP 403)
 **Purpose:** clear dead end for signed-in users lacking the role; leaks nothing about the section.
 **Entry:** any `/admin/*` the user's roles don't allow.
-**Layout:** storefront Header (or admin shell if the user is staff but lacks this section's role), centred EmptyState: h1 "You don't have access to this page", text "If you work at Sanidhi and need access, ask a store admin to give you a role.", Buttons "Go to store home" (primary) and, for staff, "Go to admin dashboard". Signed-in email shown ("Signed in as …") with "Sign out" ghost button, so a wrong account can be switched.
+**Layout:** storefront Header (or admin shell if the user is staff but lacks this section's role), centred EmptyState: h1 "You don't have access to this page", text "If you work at Sannidhi and need access, ask a store admin to give you a role.", Buttons "Go to store home" (primary) and, for staff, "Go to admin dashboard". Signed-in email shown ("Signed in as …") with "Sign out" ghost button, so a wrong account can be switched.
 **States:** loading/empty n/a (static); error → Error page; mobile single column, full-width buttons.
 
 ## 9. 404 and error pages
@@ -729,7 +738,7 @@ Tested with Playwright (Chromium, viewports 360×740 and 1280×800) + `@axe-core
 - **A11Y-13 (reflow, 360 px):** Given each screen at 360 × 740, When rendered, Then `document.documentElement.scrollWidth <= 360` (no horizontal scroll) and no content is clipped; at 200 % text zoom on 1280 px the same holds.
 - **A11Y-14 (reduced motion):** Given `reducedMotion: 'reduce'` in the Playwright context, When drawers, dialogs, toasts and loading indicators appear, Then computed `transition-duration` and `animation-duration` are 0s (or ≤ 0.01s) and loading shows text "Loading…".
 - **A11Y-15 (landmarks & headings):** Given any screen, When inspected, Then it has exactly one `h1`, one `main`, a `header`, named `nav` landmarks ("Main", or "Admin"), and a "Skip to content" link as the first focusable element that moves focus to `main`.
-- **A11Y-16 (language & title):** Given any screen, Then `<html lang="en">` is set and `document.title` is unique per screen in the form "<Screen> · Sanidhi".
+- **A11Y-16 (language & title):** Given any screen, Then `<html lang="en">` is set and `document.title` is unique per screen in the form "<Screen> · Sannidhi".
 - **A11Y-17 (code input):** Given step 2 of sign-in, Then the code field has `inputmode="numeric"` and `autocomplete="one-time-code"`, and pasting "123456" fills it completely.
 
 ## 11. Notes for other roles
@@ -811,7 +820,7 @@ Also (not an AC): tests/hooks/production-gate.test.ts spawns `.claude/hooks/prod
 
 ## 3. Smoke suite (`@smoke`, read-only, prod-safe)
 `e2e/smoke/smoke.spec.ts`, no sign-in, no fixture users, no service-role key, GET requests only:
-1. `/` → 200, wordmark "Sanidhi" and the h1 visible.
+1. `/` → 200, wordmark "Sannidhi" and the h1 visible.
 2. `/api/v1/health` → 200 `{status:"ok", db:"ok"}`, `version` non-empty (equals `EXPECTED_SHA` when set).
 3. `/admin` anonymous → redirect to `/sign-in?next=%2Fadmin`; `/sign-in` renders step 1 (no submit).
 4. Headers on `/` and `/sign-in`: CSP with a nonce, `frame-ancestors 'none'`, no `unsafe-eval` in prod; HSTS, nosniff, Referrer-Policy, X-Frame-Options DENY, Permissions-Policy (NFR-S4). Inline `<script>` tags carry the response nonce.
@@ -820,12 +829,12 @@ Also (not an AC): tests/hooks/production-gate.test.ts spawns `.claude/hooks/prod
 The prod job refuses to run without `--grep @smoke` (AC-33). Any test that signs in or writes must never carry `@smoke`; `tests/unit/ci/smoke-tags.test.ts` greps `e2e/**` and fails if a `@smoke` test uses a role fixture, `request.post/delete`, or the service client.
 
 ## 4. Fixtures and test-data hygiene
-- **Users:** `e2e-customer`, `e2e-store-admin`, `e2e-inventory`, `e2e-fulfilment`, `e2e-priest-coord`, `e2e-prohithar`, `e2e-grant-target-<n>` (one per Playwright worker, proposed, see §6) — all `@sanidhi.test`, made-up display names. Defined once in `tests/fixtures/users.ts`.
+- **Users:** `e2e-customer`, `e2e-store-admin`, `e2e-inventory`, `e2e-fulfilment`, `e2e-priest-coord`, `e2e-prohithar`, `e2e-grant-target-<n>` (one per Playwright worker, proposed, see §6) — all `@sannidhi.test`, made-up display names. Defined once in `tests/fixtures/users.ts`.
 - **Reset at run start** (`e2e/global-setup.ts`, service-role client from `tests/fixtures/admin-client.ts`): create-or-update each user via `auth.admin.createUser({email_confirm:true})` (idempotent); set display_name/locale back to baseline; make each fixture's `staff_roles` exactly its baseline (grant-targets: none). Then sign each user in via `generateLink` → `/auth/confirm` and save `storageState` to `test-results/.auth/<role>.json` (gitignored). Writing specs assert on rows they created (by id or subject), never totals.
 - **OTP source:** local/CI `E2E_OTP_SOURCE=mailpit` — `tests/fixtures/mailpit.ts` deletes the address's messages before the request, then polls the Mailpit API for a message to that address newer than the request and extracts `\b\d{6}\b` and the `/auth/confirm` link. Hosted dev/staging `E2E_OTP_SOURCE=admin-api` — never submits the email form (`@local-mail` specs are skipped); uses `auth.admin.generateLink({type:'magiclink'})`, which sends no mail.
 - **Keys:** the service-role key exists only in the test harness and the GitHub `dev`/`staging` environment secrets (local/CI use the local demo key from `supabase status`). It is never in Vercel, `src/**`, or the prod environment.
-- **No real personal data:** no real names, phones, addresses or payment data in fixtures, seeds or snapshots. `tests/unit/fixtures/hygiene.test.ts` fails if any email under `tests/fixtures/**`, `e2e/**` or `supabase/tests/**` is not `@sanidhi.test`/`@example.test`.
-- **Dev purge** (manual, only with Raja's OK): `tsx tests/fixtures/purge-dev.ts --env-file .env.dev --yes` lists then deletes `e2e-*@sanidhi.test` auth users (cascades profiles and staff_roles). It refuses if the URL matches the prod ref.
+- **No real personal data:** no real names, phones, addresses or payment data in fixtures, seeds or snapshots. `tests/unit/fixtures/hygiene.test.ts` fails if any email under `tests/fixtures/**`, `e2e/**` or `supabase/tests/**` is not `@sannidhi.test`/`@example.test`.
+- **Dev purge** (manual, only with Raja's OK): `tsx tests/fixtures/purge-dev.ts --env-file .env.dev --yes` lists then deletes `e2e-*@sannidhi.test` auth users (cascades profiles and staff_roles). It refuses if the URL matches the prod ref.
 - ⚠ **Flag — audit rows accumulate on dev.** `audit_log` is append-only (truncate blocked), so each nightly leaves grant/revoke rows (≈ 2–6 per run, plus revokes on purge). Rows hold ids + role only (no PII), and `actor_id` has no FK so they outlive purged users. Needs Raja's one-time OK (architect §7 step 8); there is no clean-up path short of a migration.
 
 ## 5. CI evidence
@@ -850,7 +859,7 @@ The prod job refuses to run without `--grep @smoke` (AC-33). Any test that signs
 - **Admin sections:** architect has `/admin/priests` (SA, PC) and no kits; designer has `/admin/kits` (SA only) and no priests; designer names `/admin/bookings` "Priest bookings". The matrix test needs one list.
 - **Revoke reason:** designer requires a reason (≥ 5 chars, "Saved in the audit log"); architect's DELETE takes no body and the audit trigger stores only role + source.
 - **Duplicate grant:** architect returns 200 idempotent (AC-18); designer shows an inline error "already is …". Decide whether the UI shows success or an error on `created=false`.
-- **Copy:** AC-17 "No account with that email. Ask them to sign in once first." vs designer "No account uses this email yet. Ask them to sign in once at Sanidhi, then grant the role."; AC-4 single message vs designer's two. Tests assert one string per case, from `en.ts`.
+- **Copy:** AC-17 "No account with that email. Ask them to sign in once first." vs designer "No account uses this email yet. Ask them to sign in once at Sannidhi, then grant the role."; AC-4 single message vs designer's two. Tests assert one string per case, from `en.ts`.
 - **axe threshold:** AC-37 "no serious or critical" vs A11Y-1 "0 violations". Tests will use 0 violations (stricter) unless told otherwise.
 - **Signed-in on `/sign-in`:** designer redirects to `/`; no architect AC. Tested as designer states.
 

@@ -1,4 +1,4 @@
-# Roadmap: Sanidhi
+# Roadmap: Sannidhi
 Updated: 2026-12-20 · Architecture lock: none · Schema lock: none
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |

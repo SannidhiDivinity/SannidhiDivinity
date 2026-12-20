@@ -1,4 +1,4 @@
-# Product: Sanidhi
+# Product: Sannidhi
 Owner: Raja · Mode: new · Status: approved · Updated: 2026-12-20
 
 ## Vision

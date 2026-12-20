@@ -1,4 +1,4 @@
-# Sanidhi — working rules for Claude
+# Sannidhi — working rules for Claude
 @sdlc/product/product.md
 @sdlc/product/architecture.md
 @sdlc/product/roadmap.md
