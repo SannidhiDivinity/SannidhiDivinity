@@ -424,3 +424,7 @@ Done = all six verification commands green in CI on the PR's last commit, eviden
 - Deviations: HSTS `preload` dropped (orchestrator decision; preload waits for 08-launch-hardening).
 - Results: lint 0, typecheck 0, `npm run test` 936/936 pass (hook tests 68/68, sign-out-route 3/3, headers 12/12). test:db / test:e2e / build not run here (no Docker); 1 fix attempt used.
 - Next: verifier — full suite in CI (e2e sign-out relies on the browser sending Origin on the form POST).
+
+#### orchestrator · notes · 2026-12-20
+- fc519d2 (test): config.test.ts accepts Supabase CLI 3.x `[local_smtp]`; Raja approved the change on a decision card (2026-12-20). Assertion unchanged (mail catcher enabled, no real SMTP).
+- Reviewer findings 1–5 fixed (62528b6 tests, d61eddd build). HSTS `preload` dropped until 08 launch-hardening (orchestrator decision; reversible). Finding 6: the PR body notes that this PR carries the founding product docs with Raja's approval.
