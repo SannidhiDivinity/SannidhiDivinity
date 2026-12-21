@@ -1,5 +1,5 @@
 # Intent: Catalogue and inventory
-Author: Claude (planner) for Raja · Status: draft · Date: 2026-12-21
+Author: Claude (planner) for Raja · Status: approved (Raja, 2026-12-21; all four recommendations accepted) · Date: 2026-12-21
 Roadmap item: 02-catalogue-inventory · Release: R1 · Moves product metric: Orders per week (a customer can only order what they can find)
 
 ## Problem
