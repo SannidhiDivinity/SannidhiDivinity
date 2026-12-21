@@ -228,16 +228,22 @@ isOneToOne: false
           }
           Functions: {
             "catalogue_category_counts":
-{ Args: { "p_in_stock_only"?: boolean,"p_max_price_paise"?: number,"p_min_price_paise"?: number,"p_q"?: string }; Returns: { "category_id": string,"image_path": string,"name": string,"name_ta": string,"parent_id": string,"product_count": number,"slug": string,"sort_order": number }[]
+{ Args: { "p_in_stock_only"?: boolean,"p_max_price_paise"?: number,"p_min_price_paise"?: number,"p_q"?: string }; Returns: {
+              "category_id": string,"image_path": string,"name": string,"name_ta": string,"parent_id": string,"product_count": number,"slug": string,"sort_order": number
+            }[]
                            },
 "catalogue_price_range":
-{ Args: { "p_category_slug"?: string,"p_q"?: string }; Returns: { "max_price_paise": number,"min_price_paise": number }[]
+{ Args: { "p_category_slug"?: string,"p_q"?: string }; Returns: {
+              "max_price_paise": number,"min_price_paise": number
+            }[]
                            },
 "catalogue_product":
 { Args: { "p_slug": string }; Returns: Json
                            },
 "catalogue_products":
-{ Args: { "p_category_slug"?: string,"p_in_stock_only"?: boolean,"p_limit"?: number,"p_max_price_paise"?: number,"p_min_price_paise"?: number,"p_offset"?: number,"p_q"?: string,"p_sort"?: string }; Returns: { "category_name": string,"category_slug": string,"image_alt": string,"image_height": number,"image_path": string,"image_width": number,"mrp_paise": number,"name": string,"name_ta": string,"price_paise": number,"product_id": string,"slug": string,"stock_status": Database["public"]['Enums']["stock_status"],"total_count": number,"variant_count": number }[]
+{ Args: { "p_category_slug"?: string,"p_in_stock_only"?: boolean,"p_limit"?: number,"p_max_price_paise"?: number,"p_min_price_paise"?: number,"p_offset"?: number,"p_q"?: string,"p_sort"?: string }; Returns: {
+              "category_name": string,"category_slug": string,"image_alt": string,"image_height": number,"image_path": string,"image_width": number,"mrp_paise": number,"name": string,"name_ta": string,"price_paise": number,"product_id": string,"slug": string,"stock_status": Database["public"]['Enums']["stock_status"],"total_count": number,"variant_count": number
+            }[]
                            },
 "category_visible":
 { Args: { "p_id": string }; Returns: boolean
@@ -261,19 +267,27 @@ isOneToOne: false
 { Args: { "p_id": string }; Returns: boolean
                            },
 "receive_stock":
-{ Args: { "p_idempotency_key"?: string,"p_quantity": number,"p_reason": string,"p_reference"?: string,"p_variant_id": string }; Returns: { "available": number,"on_hand": number,"quantity": number,"replayed": boolean,"reserved": number,"variant_id": string }[]
+{ Args: { "p_idempotency_key"?: string,"p_quantity": number,"p_reason": string,"p_reference"?: string,"p_variant_id": string }; Returns: {
+              "available": number,"on_hand": number,"quantity": number,"replayed": boolean,"reserved": number,"variant_id": string
+            }[]
                            },
 "release_stock":
-{ Args: { "p_idempotency_key"?: string,"p_lines": Json,"p_reference": string }; Returns: { "available": number,"on_hand": number,"quantity": number,"replayed": boolean,"reserved": number,"variant_id": string }[]
+{ Args: { "p_idempotency_key"?: string,"p_lines": Json,"p_reference": string }; Returns: {
+              "available": number,"on_hand": number,"quantity": number,"replayed": boolean,"reserved": number,"variant_id": string
+            }[]
                            },
 "reserve_stock":
-{ Args: { "p_idempotency_key"?: string,"p_lines": Json,"p_reference": string }; Returns: { "available": number,"on_hand": number,"quantity": number,"replayed": boolean,"reserved": number,"variant_id": string }[]
+{ Args: { "p_idempotency_key"?: string,"p_lines": Json,"p_reference": string }; Returns: {
+              "available": number,"on_hand": number,"quantity": number,"replayed": boolean,"reserved": number,"variant_id": string
+            }[]
                            },
 "revoke_staff_role":
 { Args: { "p_id": string,"p_reason": string }; Returns: string
                            },
 "stock_ledger_drift":
-{ Args: Record<PropertyKey, never>; Returns: { "ledger_on_hand": number,"ledger_reserved": number,"on_hand": number,"reserved": number,"variant_id": string }[]
+{ Args: Record<PropertyKey, never>; Returns: {
+              "ledger_on_hand": number,"ledger_reserved": number,"on_hand": number,"reserved": number,"variant_id": string
+            }[]
                            }
           }
           Enums: {
