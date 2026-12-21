@@ -165,7 +165,7 @@ export const SEARCH_ANCHORS: readonly { q: string; slug: string }[] = [
 export const MIN_PRODUCTS_PER_STATUS = 3;
 /** At least this many visible products carry a Tamil name. */
 export const MIN_TAMIL_NAMES = 3;
-/** Home "New arrivals" (C8): 8 newest by created_at, at least one of them out of stock. */
+/** Home "New arrivals" (C8): first 8 of sort=newest. The 8 newest by raw created_at include an out-of-stock product (17_), which AC-5 sorts after every in/low-stock product, so it is never on the home grid. */
 export const NEW_ARRIVALS_LIMIT = 8;
 
 /** Seed ledger conventions. */

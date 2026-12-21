@@ -12,7 +12,7 @@
 // - Offerings cards: Pooja Kits / Book a Prohithar carry a "Coming soon" badge and no link (no dead links).
 import { expect, test } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
-import { HIDDEN_CATEGORY, KUMKUM, NEW_ARRIVALS_LIMIT, SUB_CATEGORIES, TOP_LEVEL_CATEGORIES } from '../../tests/fixtures/catalogue';
+import { HIDDEN_CATEGORY, KUMKUM, NEW_ARRIVALS_LIMIT, PAGE_SIZE, SUB_CATEGORIES, TOP_LEVEL_CATEGORIES, VISIBLE_PRODUCT_COUNT } from '../../tests/fixtures/catalogue';
 import { API, c, cardSlugs, cards, isMobile, mainNav, rupees } from '../helpers/catalogue';
 
 type Card = { slug: string; name: string; pricePaise: number; mrpPaise: number; discountPercent: number | null; stockStatus: 'in_stock' | 'low_stock' | 'out_of_stock'; variantCount: number };
@@ -52,7 +52,7 @@ test.describe('home catalogue sections', () => {
     await expect(page.getByRole('main').getByRole('link', { name: c.viewAllProducts })).toHaveAttribute('href', '/shop');
   });
 
-  test('AC-2 / C8 "New arrivals" shows the 8 newest (4 below 1024 px), newest first, out of stock last', async ({ page, request }) => {
+  test('AC-2 / C8 "New arrivals" shows the first 8 of sort=newest (4 below 1024 px), in API order', async ({ page, request }) => {
     const api = (await (await request.get(`${API}/products?sort=newest&pageSize=${NEW_ARRIVALS_LIMIT}`)).json()) as { data: Card[] };
     expect(api.data).toHaveLength(NEW_ARRIVALS_LIMIT);
     await page.goto('/');
@@ -63,11 +63,34 @@ test.describe('home catalogue sections', () => {
     await expect(visible).toHaveCount(expectedVisible);
     const slugs = await cardSlugs(section);
     expect(slugs.slice(0, expectedVisible)).toEqual(api.data.slice(0, expectedVisible).map((p) => p.slug));
-    // C8 contract: at least one of the 8 newest is out of stock, and out-of-stock cards come last.
-    const statuses = api.data.map((p) => p.stockStatus);
-    expect(statuses).toContain('out_of_stock');
+  });
+
+  // Fixed 2026-12-21 (tester, unmerged 02 test; builder logged Blocked - needs tester): the earlier version required an
+  // out-of-stock card among the first 8 of sort=newest. AC-5 sorts out-of-stock after every in/low-stock product in
+  // every sort, and the fixture has far more than 8 in/low-stock products, so that could never hold. The C8 rule
+  // "newest first, out of stock last" is now checked on the whole newest order, and the badge where an OOS card is reachable.
+  test('AC-2 / AC-5 newest order puts out-of-stock products after every in/low-stock one, so New arrivals never shows OOS ahead of stock', async ({ page, request }) => {
+    const all = (await (await request.get(`${API}/products?sort=newest&pageSize=48`)).json()) as { data: Card[] };
+    expect(all.data).toHaveLength(VISIBLE_PRODUCT_COUNT);
+    const statuses = all.data.map((p) => p.stockStatus);
     const firstOos = statuses.indexOf('out_of_stock');
-    expect(statuses.slice(firstOos).every((s) => s === 'out_of_stock')).toBe(true);
+    expect(firstOos, 'fixture has out-of-stock products').toBeGreaterThan(-1);
+    expect(statuses.slice(firstOos).every((s) => s === 'out_of_stock'), 'OOS only after all in/low-stock').toBe(true);
+    // The fixture has ≥ 8 in/low-stock products, so the home grid (first 8) holds none out of stock.
+    expect(firstOos).toBeGreaterThanOrEqual(NEW_ARRIVALS_LIMIT);
+    await page.goto('/');
+    const section = arrivals(page);
+    await expect(section.getByText(c.stock.out_of_stock, { exact: true })).toHaveCount(0);
+    // An out-of-stock card is reachable on the last page of /shop?sort=newest, last in the grid, with its text badge.
+    const lastPage = Math.ceil(VISIBLE_PRODUCT_COUNT / PAGE_SIZE);
+    await page.goto(`/shop?sort=newest&page=${lastPage}`);
+    const pageSlugs = await cardSlugs(page.getByRole('main'));
+    const expected = all.data.slice((lastPage - 1) * PAGE_SIZE).map((p) => p.slug);
+    expect(pageSlugs).toEqual(expected);
+    const lastOos = all.data[all.data.length - 1];
+    expect(lastOos.stockStatus).toBe('out_of_stock');
+    const card = page.getByRole('main').locator(`article:has(a[href="/products/${lastOos.slug}"])`);
+    await expect(card).toContainText(c.stock.out_of_stock);
   });
 
   test('AC-2 each New arrivals card shows name, price ("From" for several variants), MRP + % off only when discounted, and a stock badge', async ({ page, request }) => {

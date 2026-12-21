@@ -77,3 +77,62 @@ export async function statusTexts(page: Page): Promise<string[]> {
 }
 
 export const randomSlug = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+
+// ---- 02 step 18 helpers (fixture-independent) ----------------------------------------------------------------
+
+/** A11Y-2: the page never scrolls sideways at this viewport. */
+export async function expectNoHorizontalScroll(page: Page, label = page.url()) {
+  const { scroll, width } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
+  expect(scroll, `${label}: documentElement.scrollWidth ≤ viewport ${width}`).toBeLessThanOrEqual(width);
+}
+
+/**
+ * A11Y-2: anything inside `main` that is wider than its own box (rail, gallery thumbnails) must scroll or clip
+ * inside that box (overflow-x auto/scroll/hidden/clip), never push the page.
+ */
+export async function overflowingWithoutOwnScroll(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll('main *'))) {
+      const h = el as HTMLElement;
+      if (h.clientWidth === 0 || h.scrollWidth <= h.clientWidth + 1) continue;
+      const ox = getComputedStyle(h).overflowX;
+      if (['auto', 'scroll', 'hidden', 'clip'].includes(ox)) continue;
+      out.push(`${h.tagName.toLowerCase()}${h.id ? `#${h.id}` : ''}.${h.className?.toString().split(' ').slice(0, 3).join('.')} (${h.scrollWidth} > ${h.clientWidth})`);
+    }
+    return out;
+  });
+}
+
+/** A11Y-14: the clickable box of a control: its first <label> when it is a labelled input, else the element. */
+export async function targetBox(loc: Locator): Promise<{ width: number; height: number }> {
+  return loc.evaluate((el) => {
+    const input = el as HTMLInputElement;
+    const label = input.labels && input.labels.length > 0 ? input.labels[0] : null;
+    const r = (label ?? el).getBoundingClientRect();
+    return { width: r.width, height: r.height };
+  });
+}
+
+/** A11Y-3: presses Tab (at most `max` times) until `target` has focus; fails if it never does. */
+export async function tabTo(page: Page, target: Locator, max = 120) {
+  for (let i = 0; i <= max; i++) {
+    if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) return;
+    await page.keyboard.press('Tab');
+  }
+  throw new Error(`tabTo: ${String(target)} never received focus after ${max} Tabs`);
+}
+
+/** A11Y-16: longest transition/animation duration (s) on the element and its descendants. */
+export async function maxMotionSeconds(loc: Locator): Promise<number> {
+  return loc.first().evaluate((root) => {
+    const secs = (v: string) => Math.max(0, ...v.split(',').map((t) => (t.trim().endsWith('ms') ? parseFloat(t) / 1000 : parseFloat(t) || 0)));
+    let max = 0;
+    for (const el of [root, ...Array.from(root.querySelectorAll('*'))]) {
+      const cs = getComputedStyle(el);
+      const anim = cs.animationName && cs.animationName !== 'none' ? secs(cs.animationDuration) : 0;
+      max = Math.max(max, secs(cs.transitionDuration), anim);
+    }
+    return max;
+  });
+}
