@@ -59,7 +59,7 @@ Principals: **anon**, **customer** (signed in, no role), **SA** store_admin, **I
 - **AC-10 Content.** Given a visible product, then the page shows breadcrumb, gallery (active images in `sort_order`), name, variant selector (active variants in `sort_order`), price, MRP struck through and "% off" (`floor((mrp − price) × 100 / mrp)`, hidden when 0), description, specifications in stored order, and the stock status label. The default variant is the first in-stock (else low-stock, else first) variant; `?variant=<SKU>` preselects that variant when it is active.
 - **AC-11 Variant switch.** When the user picks another variant, then price, MRP, % off and stock status update without a full reload, and the URL `variant` param updates (replace, not push).
 - **AC-12 404.** Given a slug that is unknown, inactive, has no active variant, or whose category (or its parent) is inactive, then HTTP 404.
-- **AC-13 Stock status rule.** For each variant, `available = on_hand − reserved`: `out_of_stock` when `available ≤ 0`, `low_stock` when `available ≤ low_stock_threshold`, else `in_stock`. A product's status is the best of its active variants. No storefront HTML or API JSON ever contains `on_hand`, `reserved`, `available` or `low_stock_threshold` values.
+- **AC-13 Stock status rule.** For each variant, `available = on_hand − reserved`: `out_of_stock` when `available ≤ 0`, `low_stock` when `available ≤ low_stock_threshold`, else `in_stock`. A product's status is the best of its active variants. No storefront HTML or API JSON ever contains `on_hand`, `reserved`, `available` or `low_stock_threshold` values, and no API role except catalogue staff (SA, IO) and service_role can read `low_stock_threshold` (or `updated_by`) from the raw tables (AC-35).
 
 ### US-5 Public read API `/api/v1/catalogue/*`
 - **AC-14** `GET /api/v1/catalogue/categories`, `GET /api/v1/catalogue/products`, `GET /api/v1/catalogue/products/{slug}` return the shapes in §5 with `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`, for anon and signed-in callers alike (same data: the service uses an anon client).
@@ -82,6 +82,7 @@ Principals: **anon**, **customer** (signed in, no role), **SA** store_admin, **I
 
 ### US-8 Row Level Security
 - **AC-27** Every pair in the matrix in §2.1 behaves as stated (100% of role × table × operation pairs, success metric 2), including that SECURITY DEFINER read functions return only visible rows.
+- **AC-35 Raw catalogue tables are staff-only** (review fix, approved by Raja 2026-12-21). anon holds no privilege on `categories`, `products`, `product_variants`, `product_images` (`has_table_privilege('anon', t, p)` is false for SELECT, INSERT, UPDATE, DELETE on all four; reading any of them as anon raises 42501, so `GET /rest/v1/<table>` with the anon key is refused). Signed-in customer, FO, PC and PR read **0 rows** from each of the four tables, including active, visible rows. SA, IO and service_role read all rows (active and inactive). No select policy on the four tables targets anon. Public and customer catalogue reads keep working only through the four read functions (FR-1), whose results are unchanged for every principal.
 
 ### US-9 Product image storage
 - **AC-28** Bucket `product-images` exists and is public-read. SA can upload, replace and delete objects in it; IO, FO, PC, PR, customer and anon cannot (insert/update/delete refused, list returns nothing). Objects over 5 MB or with a MIME type outside jpeg/png/webp/avif are refused [Likely, see §7].
@@ -115,7 +116,7 @@ Principals: **anon**, **customer** (signed in, no role), **SA** store_admin, **I
 
 | Table / object | Op | anon | customer | SA | IO | FO | PC | PR | service_role |
 |---|---|---|---|---|---|---|---|---|---|
-| categories, products, product_variants, product_images | select | vis | vis | all | all | vis | vis | vis | all |
+| categories, products, product_variants, product_images | select | — (no grant, 42501) | — (0 rows) | all | all | — (0 rows) | — (0 rows) | — (0 rows) | all |
 | same | insert, update | — | — | ✓ | — | — | — | — | ✓ (bypasses RLS) |
 | categories, products, product_variants | delete | — | — | — | — | — | — | — | — (no grant) |
 | product_images | delete | — | — | ✓ | — | — | — | — | ✓ |
@@ -131,6 +132,8 @@ Principals: **anon**, **customer** (signed in, no role), **SA** store_admin, **I
 | same | list (select) | — | — | ✓ | — | — | — | — | ✓ |
 | same | insert, update, delete | — | — | ✓ | — | — | — | — | ✓ |
 
+Raw catalogue tables are read only by catalogue staff (SA, IO via `is_catalogue_staff()`) and service_role (AC-35, migration 6). Everyone else, including the storefront's own anon client, reads the catalogue only through the four definer read functions, which return visible rows and no stock numbers.
+
 [Likely] IO is read-only on catalogue rows in 02; whether IO may edit products/prices in 03 is a question for Raja (§9). FO reads stock because fulfilment needs it in 07.
 
 ## 3. Non-functional requirements
@@ -141,7 +144,7 @@ Principals: **anon**, **customer** (signed in, no role), **SA** store_admin, **I
 - NFR-P4: every image row carries `width`/`height` so `next/image` reserves space (CLS < 0.1). API GETs carry `s-maxage=60`; HTML stays dynamic (01's nonce CSP), which the 300 ms budget accepts.
 
 **Security**
-- NFR-S1: RLS on all six tables; grants explicit (`revoke all` from anon, authenticated, then grant only what policies need). Supabase default privileges also grant to service_role, so inventory/ledger revoke writes from service_role too.
+- NFR-S1: RLS on all six tables; grants explicit (`revoke all` from anon, authenticated, then grant only what policies need). anon holds **no** privilege on any of the six tables; `authenticated` keeps SELECT on the four catalogue tables only because staff need it, and RLS gives non-staff 0 rows (select policies are staff-only: `(select public.is_catalogue_staff())`). Public reads exist only as the definer read functions (AC-35). Supabase default privileges also grant to service_role, so inventory/ledger revoke writes from service_role too.
 - NFR-S2: every SECURITY DEFINER function: `set search_path = ''`, schema-qualified names, `execute` revoked from `public, anon, authenticated` before the explicit grants. Definer read functions filter `is_active` themselves, because they bypass RLS; the RLS test suite calls them as anon and asserts no inactive row leaks.
 - NFR-S3: search input is never concatenated into SQL; LIKE wildcards are escaped; lengths capped (Zod and SQL).
 - NFR-S4: raw stock numbers never leave the server for public callers (AC-13). `receive_stock` checks roles inside; `reserve/release` rely on grants (service_role only).
@@ -156,7 +159,7 @@ Principals: **anon**, **customer** (signed in, no role), **SA** store_admin, **I
 - NFR-D3: Tamil columns (`name_ta`, `label_ta`) are optional data; UI stays English. [Uncertain] pg_trgm word splitting of Tamil combining marks depends on the DB locale; substring (ILIKE) matching of Tamil names is the guaranteed path, similarity on Tamil is best-effort.
 
 ## 4. Data model changes
-This feature holds the **schema lock**. Four migrations; rollbacks in `supabase/rollbacks/` (run by hand only; on dev only with Raja's OK). After applying locally run `npm run db:types` and commit `src/types/database.ts`.
+This feature holds the **schema lock**. Four migrations, plus review-fix migrations 5 (`20261221000500_category_depth_lock.sql`, see plan.md review fixes) and 6 (below); rollbacks in `supabase/rollbacks/` (run by hand only; on dev only with Raja's OK). After applying locally run `npm run db:types` and commit `src/types/database.ts`.
 
 ### Migration 1 — `supabase/migrations/20261221000100_catalogue.sql`
 ```sql
@@ -368,6 +371,7 @@ create policy product_images_update_admin on public.product_images for update to
 create policy product_images_delete_admin on public.product_images for delete to authenticated
   using ((select public.has_role('store_admin')));
 ```
+Superseded in part by migration 6 (2026-12-21 review fix): the anon SELECT grant and the four `*_select_anon` policies are removed and the four `*_select_auth` policies are replaced by staff-only `*_select_staff`. Migration 1 itself is not edited (already applied in CI history; migrations are append-only).
 
 ### Migration 2 — `supabase/migrations/20261221000200_inventory.sql`
 ```sql
@@ -991,6 +995,74 @@ begin
 end $$;
 ```
 
+### Migration 6 — `supabase/migrations/20261221000600_catalogue_tables_staff_only.sql` (review fix, Raja approved 2026-12-21)
+Finding: migration 1 granted SELECT on the four catalogue tables to anon and authenticated with policies that let anon and customers read visible rows, so `GET /rest/v1/product_variants?select=sku,low_stock_threshold,updated_by` with the public anon key returned the low-stock threshold and staff UUIDs (breaks AC-13 and the decision "public catalogue reads only via SECURITY DEFINER read functions"). The app never reads these tables directly (`src/server/services/catalogue.ts` uses only the four read functions), so removing the access changes no storefront or API behaviour.
+
+Dependency check (architect, 2026-12-21): nothing needs anon/customer table SELECT. Read functions `catalogue_products`, `catalogue_category_counts`, `catalogue_price_range`, `catalogue_product` and helpers `category_visible`, `product_visible`, `private.catalogue_matches` (invoker, but only called from definer functions) run as the owner. `receive_stock`/`reserve_stock`/`release_stock`/`stock_ledger_drift` and `private.categories_check_depth` are definer. FK checks run as the owner. Storage policies on `product-images` reference only `bucket_id` and `has_role`, not the tables. No views. No `.from()` on these tables in `src/`, `e2e/` or `scripts/`; `tests/fixtures/growth-guard.ts` counts with the service-role client; seed, volume seed and perf scripts connect as the owner over `pg`/`psql`; `regression.yml` hosted checks use the app API, `rpc/stock_ledger_drift` and the Storage bucket endpoint with the service key. `src/types/database.ts` is unchanged (grants and policies are not in the generated types).
+
+```sql
+-- 02-catalogue-inventory · review fix 4 (AC-35, NFR-S1): raw catalogue tables are catalogue-staff only.
+-- Before: anon and every signed-in user could read visible rows of the four tables through PostgREST, including
+-- product_variants.low_stock_threshold and updated_by (staff UUIDs). Public and customer catalogue reads now go only
+-- through the SECURITY DEFINER read functions (20261221000300), which run as the owner and are unaffected.
+-- authenticated keeps its SELECT grant because staff (SA, IO) read the tables and UPDATE ... WHERE needs it;
+-- RLS gives every other signed-in user 0 rows. anon keeps no privilege at all (42501).
+
+revoke all on public.categories, public.products, public.product_variants, public.product_images from anon;
+
+drop policy categories_select_anon       on public.categories;
+drop policy products_select_anon         on public.products;
+drop policy product_variants_select_anon on public.product_variants;
+drop policy product_images_select_anon   on public.product_images;
+
+drop policy categories_select_auth       on public.categories;
+drop policy products_select_auth         on public.products;
+drop policy product_variants_select_auth on public.product_variants;
+drop policy product_images_select_auth   on public.product_images;
+
+create policy categories_select_staff on public.categories for select to authenticated
+  using ((select public.is_catalogue_staff()));
+create policy products_select_staff on public.products for select to authenticated
+  using ((select public.is_catalogue_staff()));
+create policy product_variants_select_staff on public.product_variants for select to authenticated
+  using ((select public.is_catalogue_staff()));
+create policy product_images_select_staff on public.product_images for select to authenticated
+  using ((select public.is_catalogue_staff()));
+```
+
+Rollback `supabase/rollbacks/20261221000600_catalogue_tables_staff_only.down.sql` (by hand only; on dev only with Raja's OK; **re-opens the leak**, so use only to unblock a failed deploy):
+```sql
+-- Rollback for 20261221000600_catalogue_tables_staff_only.sql. Run by hand only (local/dev); on dev only with Raja's OK.
+-- Restores the 20261221000100_catalogue.sql read access (anon SELECT grant, *_select_anon and *_select_auth policies).
+-- Warning: this re-exposes low_stock_threshold and updated_by to the anon key. Runs in one transaction.
+begin;
+drop policy if exists categories_select_staff       on public.categories;
+drop policy if exists products_select_staff         on public.products;
+drop policy if exists product_variants_select_staff on public.product_variants;
+drop policy if exists product_images_select_staff   on public.product_images;
+
+grant select on public.categories, public.products, public.product_variants, public.product_images to anon;
+
+create policy categories_select_anon on public.categories for select to anon
+  using (public.category_visible(id));
+create policy categories_select_auth on public.categories for select to authenticated
+  using (public.category_visible(id) or (select public.is_catalogue_staff()));
+create policy products_select_anon on public.products for select to anon
+  using (public.product_visible(id));
+create policy products_select_auth on public.products for select to authenticated
+  using (public.product_visible(id) or (select public.is_catalogue_staff()));
+create policy product_variants_select_anon on public.product_variants for select to anon
+  using (is_active and public.product_visible(product_id));
+create policy product_variants_select_auth on public.product_variants for select to authenticated
+  using ((is_active and public.product_visible(product_id)) or (select public.is_catalogue_staff()));
+create policy product_images_select_anon on public.product_images for select to anon
+  using (is_active and public.product_visible(product_id));
+create policy product_images_select_auth on public.product_images for select to authenticated
+  using ((is_active and public.product_visible(product_id)) or (select public.is_catalogue_staff()));
+commit;
+```
+Notes for the builder: copy both blocks exactly; no other file changes (no `database.ts` regeneration needed, no app code). Do not edit migration 1. Dev gets this migration only by Raja's manual `supabase db push` after merge; until then the nightly `migration-drift` job reports it, which is expected.
+
 ### Rollbacks (`supabase/rollbacks/<migration>.down.sql`, reverse order, by hand only)
 ```sql
 -- 20261221000400_catalogue_storage.down.sql  (objects must be emptied through the Storage API first)
@@ -1143,7 +1215,7 @@ Route handlers: `withErrors` → parse with Zod → service with `createPublicCl
 - Used by the perf job only (§7). Never run against dev, staging or prod.
 
 ### 6.3 Dev
-After the PR is green and Raja approves: (1) `supabase db push` of the four migrations; (2) `npm run seed:catalogue -- --target dev` runs `supabase/seed.sql` over `psql` after printing the host and asking for a typed `yes`. Re-runs are no-ops. From then on hosted runs only read it (AC-32).
+After the PR is green and Raja approves: (1) `supabase db push` of the 02 migrations (`20261221000100` … `20261221000600`); (2) `npm run seed:catalogue -- --target dev` runs `supabase/seed.sql` over `psql` after printing the host and asking for a typed `yes`. Re-runs are no-ops. From then on hosted runs only read it (AC-32).
 
 ## 7. Environments, CI and Storage notes
 - **No new env vars.** Image URLs use `NEXT_PUBLIC_SUPABASE_URL`; the app still never holds the service-role key.
@@ -1155,7 +1227,7 @@ After the PR is green and Raja approves: (1) `supabase db push` of the four migr
 
 ## 8. Proposed architecture changes (this feature holds the architecture lock; for Raja's approval)
 1. **`private` schema** for internal functions and trigger helpers; never exposed by the API, no API-role grants.
-2. **Public catalogue reads go through SECURITY DEFINER read functions** that filter `is_active` themselves; raw stock numbers are never readable by anon/customers. Table RLS stays as the second layer.
+2. **Public catalogue reads go through SECURITY DEFINER read functions** that filter `is_active` themselves; raw stock numbers are never readable by anon/customers. The raw catalogue tables are readable only by catalogue staff (SA, IO) and service_role; anon has no table grant and other signed-in users get 0 rows (migration 6, review fix approved by Raja 2026-12-21).
 3. **Stock writes only through functions**: `inventory_levels` write-guard trigger, append-only `stock_movements` with per-row deltas, ledger reconciliation function used by tests and the nightly.
 4. **Catalogue rows are deactivated, never deleted** (images excepted); new rows default to inactive.
 5. **Catalogue writes are store_admin-only in 02**; 03 may widen to inventory_operator after Raja's answer.

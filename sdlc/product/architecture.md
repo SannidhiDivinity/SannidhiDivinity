@@ -12,7 +12,7 @@ Status: approved · Updated: 2026-12-21
 Six groups, per the build plan: identity (profiles, staff_roles, addresses, audit_log), catalogue and inventory (categories → products → product_variants → inventory_levels, stock_movements, stock_reservations), poojas and kits (poojas → kits → kit_tiers → kit_tier_components → product_variants), orders and payments, priests and bookings. A kit never holds stock; it is a recipe of variants. Each feature adds only the tables it needs.
 
 ## Auth & permissions model
-Customers: Supabase Auth, one profiles row each. Staff: staff_roles(user_id, role), role ∈ store_admin, inventory_operator, fulfilment_operator, priest_coordinator, prohithar. Row Level Security on every table; staff checks go through a SECURITY DEFINER function has_role(role). Admin pages are server-checked; hiding a link is never the control.
+Customers: Supabase Auth, one profiles row each. Staff: staff_roles(user_id, role), role ∈ store_admin, inventory_operator, fulfilment_operator, priest_coordinator, prohithar. Row Level Security on every table; anon gets no table privileges on catalogue or stock tables (public reads go through SECURITY DEFINER read functions only); staff checks go through a SECURITY DEFINER function has_role(role). Admin pages are server-checked; hiding a link is never the control.
 
 ## Cross-cutting rules
 - Money as integer paise (bigint). Every table: id uuid, created_at, updated_at; admin-editable tables also is_active, updated_by.
@@ -63,4 +63,5 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-21 | Public catalogue GETs CDN-cacheable 60 s; checkout always re-checks stock in Postgres | Speed without overselling | 02 |
 | 2026-12-21 | Search = Postgres pg_trgm + prefix; revisit above ~20k variants | Raja | 02 |
 | 2026-12-21 | Prices are tax-inclusive ("Inclusive of all taxes"); low-stock default 5 | Raja | 02 |
+| 2026-12-21 | Raw catalogue tables readable only by catalogue staff (store_admin, inventory_operator) and service_role; anon has no table grant, other signed-in users see 0 rows; public reads only via the definer read functions | Review finding: the anon key exposed low_stock_threshold and staff UUIDs through PostgREST; Raja approved the fix | 02 |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |
