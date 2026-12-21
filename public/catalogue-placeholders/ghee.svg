@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800" role="img">
+  <!-- Sannidhi catalogue placeholder: ghee (hand-made, 02 fixture seed) -->
+  <rect width="800" height="800" fill="#fbf6ec"/>
+  <circle cx="400" cy="420" r="300" fill="#f5ead3"/>
+  <rect x="290" y="300" width="220" height="320" rx="30" fill="#e8cf7a"/>
+  <rect x="280" y="250" width="240" height="60" rx="12" fill="#7a1f2b"/>
+  <rect x="320" y="400" width="160" height="110" rx="10" fill="#fbf6ec" stroke="#c9a227" stroke-width="6"/>
+</svg>

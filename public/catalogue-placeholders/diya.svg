@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800" role="img">
+  <!-- Sannidhi catalogue placeholder: diya (hand-made, 02 fixture seed) -->
+  <rect width="800" height="800" fill="#fbf6ec"/>
+  <circle cx="400" cy="420" r="300" fill="#f5ead3"/>
+  <path d="M220 420 Q400 620 580 420 Q400 470 220 420 Z" fill="#b5651d"/>
+  <ellipse cx="400" cy="430" rx="180" ry="28" fill="#7a1f2b"/>
+  <path d="M400 260 C440 320 440 370 400 400 C360 370 360 320 400 260 Z" fill="#f2a33a"/>
+</svg>

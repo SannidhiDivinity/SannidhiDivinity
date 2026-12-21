@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800" role="img">
+  <!-- Sannidhi catalogue placeholder: bell (hand-made, 02 fixture seed) -->
+  <rect width="800" height="800" fill="#fbf6ec"/>
+  <circle cx="400" cy="420" r="300" fill="#f5ead3"/>
+  <path d="M280 560 Q280 300 400 290 Q520 300 520 560 Z" fill="#c9a227"/>
+  <rect x="250" y="550" width="300" height="34" rx="12" fill="#e8cf7a"/>
+  <circle cx="400" cy="610" r="26" fill="#7a1f2b"/>
+  <rect x="385" y="170" width="30" height="125" fill="#c9a227"/><circle cx="400" cy="160" r="30" fill="#c9a227"/>
+</svg>

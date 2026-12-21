@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      perf: ${{ steps.perf-filter.outputs.perf }}
     steps:
       - uses: actions/checkout@v4
       - id: filter
@@ -34,6 +35,17 @@ jobs:
               - '**'
               - '!sdlc/**'
               - '!**/*.md'
+      # Catalogue speed gate (02 AC-31): runs only when the diff touches what it measures.
+      # Separate step: the `code` filter above uses predicate-quantifier `every`, this one needs `some`.
+      - id: perf-filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            perf:
+              - 'supabase/**'
+              - 'src/server/services/catalogue*'
+              - 'src/app/(store)/**'
+              - 'src/app/api/v1/catalogue/**'
       - name: List changed files
         env:
           CODE: ${{ steps.filter.outputs.code }}
@@ -109,12 +121,22 @@ jobs:
           version: 3.7.0
       - name: Start Postgres (applies supabase/migrations)
         run: supabase db start
-      - name: pgTAP
+      - name: Export local DB URL (ephemeral stack, local demo credentials)
         shell: bash
+        run: |
+          set -euo pipefail
+          supabase status -o env | grep -E '^DB_URL=' | tr -d '"' >> "$GITHUB_ENV"
+      - name: Load fixture catalogue (supabase/seed.sql; db start skips seeds)
+        shell: bash
+        run: psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f supabase/seed.sql
+      - name: pgTAP + DBM (npm run test:db)
+        shell: bash
+        env:
+          CI: 'true'
         run: |
           set -o pipefail
           mkdir -p test-results/db
-          supabase test db | tee test-results/db/pgtap.tap
+          npm run test:db | tee test-results/db/pgtap.tap
       - name: Database types match the migrations
         run: bash scripts/check-db-types.sh
       - name: Summary
@@ -188,10 +210,22 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
+  perf:
+    name: perf
+    needs: changes
+    if: needs.changes.outputs.perf == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Wiring only (02 step 1). Step 16 adds the body: ephemeral stack + volume seed + next start +
+      # npm run test:perf, evidence from test-results/perf/ (90 days). No secrets, ever.
+      - name: Catalogue speed gate (placeholder until 02 step 16)
+        run: echo "perf gate lands in 02 step 16"
+
   ci-result:
     name: ci-result
     if: always()
-    needs: [changes, quality, db, e2e]
+    needs: [changes, quality, db, e2e, perf]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
