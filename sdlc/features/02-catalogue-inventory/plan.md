@@ -324,3 +324,17 @@ Done = six verification commands green in CI on the PR's last commit + `perf` jo
   - [Likely] Current build (rail at scrollLeft 0 on load, arrows at every width) passes the updated labels test unchanged, since the builder reported the motion spec and unit test green.
   - [Certain] Pending 01 hosted-checks test update (Raja's OK) is unaffected by this change.
 - Next: builder — re-run `e2e/a11y/catalogue-labels.spec.ts` (both projects) on the stand-in; tick step 18 if green.
+
+#### tester · review fixes 1-3 (tests first) · 2026-12-21
+- Read: CLAUDE.md, architecture.md, spec.md (C5, AC-6, AC-14, AC-16, Part A §5.1–§5.3), plan.md (latest log), `src/server/services/catalogue.ts` (listProducts), `src/server/supabase/proxy.ts`, `src/proxy.ts`, `src/server/http/public-get.ts`, migration `20261221000100_catalogue.sql` (categories_check_depth), `tests/fixtures/fake-catalogue-db.ts`, existing service/route tests.
+- Produced (test paths only; no existing test changed):
+  - Fix 1: `tests/unit/server/catalogue-service-past-end.test.ts`. Spec C5/AC-6 decide it: past-the-end is 200, items [], requested page kept (no clamp, no 404), but meta.total/totalPages are the real ones. Part B's "page beyond the last → render last page" line conflicts with C5; C5 (recorded decision) followed.
+  - Fix 2: `tests/unit/server/proxy-public-cache.test.ts`. Through `@/proxy` (`proxy` + `config`): for /api/v1/catalogue/{categories,products,products?…,products/<slug>} either the matcher does not match or the proxy response has no Set-Cookie, with a fake refresh that rotates cookies; control: /account still gets the rotated cookie.
+  - Fix 3: `supabase/tests/18_category_depth_lock.test.sql` (plan 5): function exists, security definer, body has FOR SHARE / FOR NO KEY UPDATE / FOR UPDATE in the statement reading new.parent_id, no FOR KEY SHARE.
+- Results: fix 1 red 3/5 (`expected +0 to be 26`); fix 2 red 4/5 (Set-Cookie `sb-127-auth-token=base64-refreshed-session…` present); both green 10/10 against throwaway references (extra count call on empty page > 1; path skip in updateSession), reverted. Fix 3 unrun (no Postgres running); syntax reviewed by reading.
+- State: tests first for review fixes 1-3.
+- Assumptions / open issues:
+  - [Certain] Fix 3 needs a NEW migration (02 holds the schema lock); 10_catalogue_schema depth tests must stay green.
+  - [Likely] Fix 2 either structure is fine; skipping only the refresh keeps security headers on the API.
+  - [Uncertain] Fix 3 regex is static; it proves the lock clause exists, not race-freedom.
+- Next: builder — review fixes 1-3.
