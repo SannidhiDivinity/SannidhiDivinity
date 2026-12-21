@@ -8,6 +8,7 @@ import { buildCsp, STATIC_SECURITY_HEADERS } from '@/server/security/headers';
 import type { Database } from '@/types/database';
 
 const ADMIN_PATH = /^\/admin(\/|$)/;
+const PUBLIC_CATALOGUE_API = /^\/api\/v1\/catalogue(\/|$)/;
 
 function newNonce(): string {
   return btoa(crypto.randomUUID());
@@ -36,7 +37,10 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   let response = forward();
   let signedIn = false;
 
-  if (url && key) {
+  // §5.1/AC-14: public catalogue GETs are CDN-cacheable, so no session refresh (and never Set-Cookie) there.
+  const publicCacheable = PUBLIC_CATALOGUE_API.test(request.nextUrl.pathname);
+
+  if (url && key && !publicCacheable) {
     const supabase = createServerClient<Database>(url, key, {
       cookies: {
         getAll() {

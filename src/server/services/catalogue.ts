@@ -173,7 +173,16 @@ export async function listProducts(
   ]);
 
   const items = (rows ?? []).map(toCard);
-  const total = rows && rows.length > 0 ? Number(rows[0].total_count) : 0;
+  let total = rows && rows.length > 0 ? Number(rows[0].total_count) : 0;
+  if (items.length === 0 && q.page > 1) {
+    // C5/AC-6: a page past the last stays empty, but meta reports the real total of the same filtered set.
+    const first = await call<ProductRow[] | null>(
+      d,
+      'catalogue_products',
+      args({ p_category_slug: q.category, ...filters, p_sort: q.sort ?? defaultSort(q.q), p_limit: 1, p_offset: 0 }),
+    );
+    total = first && first.length > 0 ? Number(first[0].total_count) : 0;
+  }
   const countRows = counts ?? [];
   const slugById = new Map(countRows.map((r) => [r.category_id, r.slug]));
   const categories: FacetCategory[] = countRows.map((r) => ({
