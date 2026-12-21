@@ -1,5 +1,5 @@
 # Spec: Catalogue and inventory
-Intent: ./intent.md · Status: draft · Date: 2026-12-21
+Intent: ./intent.md · Status: approved (Raja, 2026-12-21: all recommendations R1–R5 and conflict fixes C1–C14 accepted) · Date: 2026-12-21
 Merged by the orchestrator from three role drafts: Part A technical (architect), Part B UX (designer), Part C test strategy (tester).
 Holds: architecture lock and schema lock (roadmap 2026-12-21).
 

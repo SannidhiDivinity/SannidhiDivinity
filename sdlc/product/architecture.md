@@ -1,5 +1,5 @@
 # Architecture: Sannidhi
-Status: approved · Updated: 2026-12-20
+Status: approved · Updated: 2026-12-21
 
 ## Stack
 - Next.js (App Router) + TypeScript: one modular monolith; storefront, admin and /api/v1 share one domain services layer.
@@ -54,4 +54,13 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-20 | Phone OTP deferred until an SMS provider (DLT) is chosen; email sign-in only | Raja | 01 |
 | 2026-12-20 | Nightly compares migrations on dev, never applies them | Dev changes need Raja OK | 01 |
 | 2026-12-20 | Zero-growth hosted test data (@writes only on ephemeral DBs) | Raja: dev DB must not grow | 01 |
+| 2026-12-21 | Internal `private` schema for helpers; public catalogue reads only via SECURITY DEFINER read functions that never expose stock counts | Security; principle 2 | 02 |
+| 2026-12-21 | Stock changes only via locked functions (reserve/release/receive) with an append-only ledger; direct updates blocked | No overselling | 02 |
+| 2026-12-21 | Catalogue rows are deactivated, never deleted; new rows start inactive | History and frozen prices | 02 |
+| 2026-12-21 | Catalogue edits store_admin only; inventory_operator edits stock only (03) | Raja | 02/03 |
+| 2026-12-21 | Product images in public Storage bucket `product-images`; test fixtures are committed SVGs | Zero growth, no Storage in CI | 02 |
+| 2026-12-21 | Catalogue speed gate (≤300 ms p95) runs on a throwaway DB with a 5k-variant seed; hosted nightly only records latency | Zero growth on dev | 02 |
+| 2026-12-21 | Public catalogue GETs CDN-cacheable 60 s; checkout always re-checks stock in Postgres | Speed without overselling | 02 |
+| 2026-12-21 | Search = Postgres pg_trgm + prefix; revisit above ~20k variants | Raja | 02 |
+| 2026-12-21 | Prices are tax-inclusive ("Inclusive of all taxes"); low-stock default 5 | Raja | 02 |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |
