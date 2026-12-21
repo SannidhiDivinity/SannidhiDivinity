@@ -32,10 +32,15 @@ select is(
     where n.nspname = 'public' and p.prosecdef
       and not ('search_path=""' = any(coalesce(p.proconfig, '{}')))),
   null::text[], 'NFR-S2 every SECURITY DEFINER function in public sets search_path = ''''');
+-- 02 exception (Raja approved this test change, 2026-12-21; 02 spec, architecture decision 2026-12-21
+-- "public catalogue reads only via SECURITY DEFINER read functions"): exactly these six read functions
+-- are anon-executable; every other SECURITY DEFINER function in public must still be closed to anon.
 select is(
   (select array_agg(p.oid::regprocedure::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')),
-  null::text[], 'NFR-S2 anon can execute no SECURITY DEFINER function in public');
+    where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')
+      and p.proname not in ('category_visible', 'product_visible', 'catalogue_products',
+                            'catalogue_category_counts', 'catalogue_price_range', 'catalogue_product')),
+  null::text[], 'NFR-S2 anon can execute no SECURITY DEFINER function in public except the six 02 catalogue read functions');
 
 -- ===== execute privileges =====
 select ok(has_function_privilege('authenticated', 'public.has_role(public.staff_role)', 'execute'),

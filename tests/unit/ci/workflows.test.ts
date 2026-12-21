@@ -1,7 +1,7 @@
 // Step 5 — CI workflow `.github/workflows/ci.yml` (spec §6.5, AC-30/31/32, zero-growth rule 1).
 // The regression.yml part (AC-33, C8, C9, hosted grep-invert) is added to this file in step 17.
 // Static checks only: the real proof is the first PR run (AC-30 wall-clock, evidence artifacts).
-// Contract (builder): jobs exactly changes, quality, db, e2e, ci-result; suites gated on
+// Contract (builder): jobs exactly changes, quality, db, e2e, perf (02), ci-result; suites gated on
 // `needs.changes.outputs.code == 'true'`; no `secrets.` anywhere in ci.yml; every suite job ends with
 // `npm run regression:summary -- --job <job>` and an `actions/upload-artifact@v4` step, both `if: always()`.
 import { existsSync, readFileSync } from 'node:fs';
@@ -85,8 +85,9 @@ describe('ci.yml (spec §6.5)', () => {
     expect(raw()).not.toMatch(/permissions:\s*write-all/);
   });
 
-  it('AC-30 has exactly the jobs changes, quality, db, e2e, ci-result', () => {
-    expect(Object.keys(jobs()).sort()).toEqual(['changes', 'ci-result', 'db', 'e2e', 'quality']);
+  // 02 adds the path-filtered `perf` job (Raja approved this test change, 2026-12-21; 02 spec AC-31).
+  it('AC-30 has exactly the jobs changes, quality, db, e2e, perf, ci-result', () => {
+    expect(Object.keys(jobs()).sort()).toEqual(['changes', 'ci-result', 'db', 'e2e', 'perf', 'quality']);
   });
 
   it('AC-30 PR CI uses no repository secrets (ephemeral stacks only, zero-growth rule 1)', () => {
@@ -239,7 +240,8 @@ describe('ci.yml (spec §6.5)', () => {
   it('AC-32 ci-result always runs, needs every job and fails on failure or cancellation', () => {
     const j = job('ci-result');
     expect(String(j.if ?? '')).toMatch(/always\(\)/);
-    expect(needsOf(j).sort()).toEqual(['changes', 'db', 'e2e', 'quality']);
+    // 02 adds `perf` (Raja approved this test change, 2026-12-21; 02 spec AC-31).
+    expect(needsOf(j).sort()).toEqual(['changes', 'db', 'e2e', 'perf', 'quality']);
     const text = JSON.stringify(j);
     expect(text).toMatch(/failure/);
     expect(text).toMatch(/cancelled/);

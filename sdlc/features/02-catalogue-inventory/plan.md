@@ -207,3 +207,11 @@ Done = six verification commands green in CI on the PR's last commit + `perf` jo
   - [Uncertain] React `cache` de-duplication (generateMetadata + page = one rpc) is not unit-testable outside RSC; verifier/e2e to confirm at step 15.
   - [Certain] Three approved 01 tests remain pending Raja's approval (05_functions test 7; workflows job list + ci-result needs; config empty seed); not touched.
 - Next: builder — steps 8–11.
+
+#### tester · approved 01 test updates · 2026-12-21
+- Read: CLAUDE.md, architecture.md, 02 spec/plan (latest log), migrations 1–4 (function names, grants), `tests/unit/supabase/seed-fixture.test.ts`.
+- Produced (Raja approved via decision card, 2026-12-21): `supabase/tests/05_functions.test.sql` test 7 now excludes exactly `category_visible`, `product_visible`, `catalogue_products`, `catalogue_category_counts`, `catalogue_price_range`, `catalogue_product` and still asserts anon executes no other public SECURITY DEFINER function; `tests/unit/ci/workflows.test.ts` adds `perf` to the exact job list and the ci-result needs; `tests/unit/supabase/config.test.ts` empty-seed check replaced by an existence check only (02 seed content already covered by `seed-fixture.test.ts` + `17_fixture_contract.test.sql`, not duplicated). Each change carries an approval comment.
+- Results: `npm run test` failures only in the step 8–11 tests-first files from f75b6e5 (122); workflows and config files green. Throwaway PG16 + pgTAP cluster (Supabase role/auth stub, all 4 migrations, seed): `pg_prove supabase/tests/*.test.sql` 16 files, 829 assertions, all pass. Negative control: granting anon `is_catalogue_staff()` turns test 7 red. Cluster removed.
+- State: done; the three pending 01 tests are no longer pending.
+- Assumptions / open issues: [Likely] exclusion by function name (not full signature) is enough; an overload with one of these names would also be exempt.
+- Next: builder — steps 8–11.

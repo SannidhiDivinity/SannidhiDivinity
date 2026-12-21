@@ -106,14 +106,11 @@ describe('supabase/templates/magic-link.html', () => {
 });
 
 describe('supabase/seed.sql', () => {
-  it('PLAN-6 exists and holds no statements in 01 (fixtures come from the harness, never SQL seeds)', () => {
-    const path = join(ROOT, 'supabase/seed.sql');
-    expect(existsSync(path)).toBe(true);
-    const sql = readFileSync(path, 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/--.*$/gm, '')
-      .trim();
-    expect(sql).toBe('');
+  // 01 asserted an empty seed; 02 makes it the fixture catalogue (Raja approved this test change,
+  // 2026-12-21; 02 spec §6.1, AC-29). Its content checks live in seed-fixture.test.ts and
+  // supabase/tests/17_fixture_contract.test.sql, so only existence is checked here (no duplication).
+  it('PLAN-6 exists', () => {
+    expect(existsSync(join(ROOT, 'supabase/seed.sql'))).toBe(true);
   });
 });
 
