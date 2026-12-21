@@ -5,6 +5,8 @@
 // - Filter groups are fieldsets with legends Category, Price, Availability (panel ≥ 1024 px, drawer < 1024 px).
 // - getByLabel resolves "Sort by", "Min price (₹)", "Max price (₹)", "In stock only" (listing) and "Search products"
 //   (every page); icon-only buttons are named (Search, Close filters, Previous/Next image, Previous/Next categories).
+// - Category rail at 360 px: "Next categories" shown at the scroll start, "Previous categories" hidden at the start
+//   and shown after scrolling right (Part B §2).
 // - A filter or sort change leaves focus on the changed control and a role="status" region reads the new count
 //   ("<n> products", messages.catalogue.productCount).
 // - Each ProductCard has exactly one focusable element: a link whose name includes the product name; its image alt="".
@@ -67,9 +69,15 @@ test.describe('A11Y-5 labels and groups', () => {
     await page.goto('/');
     await expect(page.getByRole('banner').getByRole('button', { name: c.search.submit, exact: true })).toHaveCount(1);
     if (isMobile(page)) {
-      // the rail overflows at 360 px, so its arrows are shown (they may be hidden when everything fits)
+      // the rail overflows at 360 px. Part B §2: at the scroll start only "Next categories" is shown ("Previous
+      // categories" is hidden at the start, as in category-rail.test.tsx and catalogue-motion.spec.ts); after one
+      // Next press "Previous categories" appears with its name.
       const rail = page.getByRole('region', { name: c.shopByCategory });
-      for (const name of [c.rail.previous, c.rail.next]) await expect(rail.getByRole('button', { name, exact: true }), name).toHaveCount(1);
+      const next = rail.getByRole('button', { name: c.rail.next, exact: true });
+      await expect(next, c.rail.next).toHaveCount(1);
+      await expect(rail.getByRole('button', { name: c.rail.previous, exact: true }), `${c.rail.previous} at start`).toHaveCount(0);
+      await next.click();
+      await expect(rail.getByRole('button', { name: c.rail.previous, exact: true }), c.rail.previous).toHaveCount(1);
     }
     await page.goto(`/products/${KUTHU_VILAKKU.slug}`);
     for (const name of [c.product.previousImage, c.product.nextImage]) await expect(page.getByRole('button', { name, exact: true }), name).toHaveCount(1);
