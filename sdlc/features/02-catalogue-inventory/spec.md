@@ -40,9 +40,9 @@ Principals: **anon**, **customer** (signed in, no role), **SA** store_admin, **I
 
 ## 1. User stories & acceptance criteria
 
-### US-1 Shop by category and featured products (home `/`)
+### US-1 Shop by category and new arrivals (home `/`)
 - **AC-1 Category rail.** Given the fixture catalogue, when anon opens `/`, then the rail shows every *visible* top-level category (active, ordered by `sort_order`, then `name`), each with image and name, each linking to `/shop/<slug>`. Inactive categories, and sub-categories of an inactive parent, never appear.
-- **AC-2 Featured products.** Given the fixture catalogue, when anon opens `/`, then up to 8 visible products show: `is_featured` first, then newest, out-of-stock last. Each card shows name, the "from" price (lowest active variant price), the MRP struck through and "% off" only when MRP > price, and a stock badge.
+- **AC-2 Featured products.** Given the fixture catalogue, when anon opens `/`, then up to 8 visible products show as "New arrivals" (C8): newest first, out-of-stock last. Each card shows name, the "from" price (lowest active variant price), the MRP struck through and "% off" only when MRP > price, and a stock badge.
 
 ### US-2 Listing `/shop` and `/shop/<category>`
 - **AC-3 Scope and count.** Given `/shop`, then all visible products are listed, 24 per page, with the title showing the total match count. Given `/shop/<slug>` for a top-level category, then products of that category **and its sub-categories** are listed, with breadcrumb Home › Shop › <Category> (› <Sub-category>).
@@ -52,8 +52,8 @@ Principals: **anon**, **customer** (signed in, no role), **SA** store_admin, **I
 - **AC-7 404.** Given `/shop/<slug>` where the slug is unknown, inactive, or a sub-category of an inactive parent, then the 404 page renders with HTTP 404.
 
 ### US-3 Search
-- **AC-8 Matching.** Given `q` (2–80 chars after trim), then a product matches when its English or Tamil name contains `q` (case-insensitive), or any active variant SKU starts with `q` (case-insensitive), or `q` is word-similar to the name (pg_trgm `word_similarity` ≥ 0.4). Fixture checks: `kumkum` finds "Kumkum (100 g)"; `camphr` finds "Camphor (Pachai Karpooram)"; `kutu vilakku` finds "Brass Kuthu Vilakku"; `SAM-TUR` finds the turmeric variant's product; the Tamil fixture name substring finds its product.
-- **AC-9 Safe input.** `%`, `_` and `\` in `q` match literally (a query `%` returns 0 products, not all). `q` of 1 char or > 80 chars: the page shows a "type at least 2 characters" hint, the API returns 400. Zero results show the no-results state with category links.
+- **AC-8 Matching.** Given `q` (2–100 chars after trim, C6), then a product matches when its English or Tamil name contains `q` (case-insensitive), or any active variant SKU starts with `q` (case-insensitive), or `q` is word-similar to the name (pg_trgm `word_similarity` ≥ 0.4). Fixture checks: `kumkum` finds "Kumkum (100 g)"; `camphr` finds "Camphor (Pachai Karpooram)"; `kutu vilakku` finds "Brass Kuthu Vilakku"; `SAM-TUR` finds the turmeric variant's product; the Tamil fixture name substring finds its product.
+- **AC-9 Safe input.** `%`, `_` and `\` in `q` match literally (a query `%` returns 0 products, not all). `q` of 1 char or > 100 chars (C6): the page shows a "type at least 2 characters" hint, the API returns 400. Zero results show the no-results state with category links.
 
 ### US-4 Product page `/p/<slug>`
 - **AC-10 Content.** Given a visible product, then the page shows breadcrumb, gallery (active images in `sort_order`), name, variant selector (active variants in `sort_order`), price, MRP struck through and "% off" (`floor((mrp − price) × 100 / mrp)`, hidden when 0), description, specifications in stored order, and the stock status label. The default variant is the first in-stock (else low-stock, else first) variant; `?variant=<SKU>` preselects that variant when it is active.
@@ -241,7 +241,6 @@ create table public.products (
   name_ta        text check (name_ta is null or char_length(btrim(name_ta)) between 1 and 120),
   description    text check (description is null or char_length(description) <= 5000),
   specifications jsonb not null default '[]'::jsonb check (public.is_spec_list(specifications)),
-  is_featured    boolean not null default false,
   sort_order     integer not null default 0,
   is_active      boolean not null default false,
   updated_by     uuid references public.profiles(id) on delete set null,
@@ -775,7 +774,7 @@ declare
   v_like text;
 begin
   if v_q is not null then
-    if char_length(v_q) not between 2 and 80 then
+    if char_length(v_q) not between 2 and 100 then  -- C6
       raise exception 'INVALID_QUERY' using errcode = '22023';
     end if;
     v_like := replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_');
@@ -819,7 +818,7 @@ begin
     and (not coalesce(p_in_stock_only, false) or a.srank < 2);
 end $$;
 
--- listing / search / featured: one page plus the total count
+-- listing / search / new arrivals: one page plus the total count
 create function public.catalogue_products(
   p_category_slug   text    default null,
   p_q               text    default null,
@@ -837,7 +836,7 @@ language plpgsql stable security definer set search_path = '' as $$
 declare
   v_cat uuid;
 begin
-  if p_sort is null or p_sort not in ('popular','price_asc','price_desc','newest','featured','relevance') then
+  if p_sort is null or p_sort not in ('popular','price_asc','price_desc','newest','relevance') then
     raise exception 'INVALID_SORT' using errcode = '22023';
   end if;
   if p_limit is null or p_limit not between 1 and 48 or p_offset is null or p_offset not between 0 and 10000 then
@@ -861,8 +860,6 @@ begin
              case when p_sort = 'price_asc'  then m.price_paise end asc,
              case when p_sort = 'price_desc' then m.price_paise end desc,
              case when p_sort = 'newest'     then p.created_at end desc,
-             case when p_sort = 'featured'   then p.is_featured end desc,
-             case when p_sort = 'featured'   then p.created_at end desc,
              case when p_sort = 'relevance'  then m.relevance end desc,
              p.sort_order, p.name, p.id) as rn
     from private.catalogue_matches(p_q, p_min_price_paise, p_max_price_paise, p_in_stock_only) m
@@ -1037,7 +1034,7 @@ Notes for the builder:
 - Do not `FORCE ROW LEVEL SECURITY` (definer functions owned by `postgres` rely on bypassing it).
 - `#variable_conflict use_column` is required where OUT column names (`variant_id`, `name`, `slug`, …) match table columns.
 - [Likely] A function-level `set pg_trgm.word_similarity_threshold = 0.4` is accepted before the extension is loaded in the session (custom placeholder GUC). If the migration errors, move the threshold into the query as `extensions.word_similarity(v_q, p.name) >= 0.4` next to the `<%` operator and keep the operator for the index.
-- [Likely] `supabase db start` (CI db job) does not run `seed.sql`; pgTAP tests must build their own rows inside the test transaction and must not rely on the fixture catalogue. e2e relies on the seed (`supabase start` runs it).
+- [Likely] `supabase db start` (CI db job) may not run `seed.sql`, so the db job loads it with `psql -f supabase/seed.sql` (idempotent, so harmless if already loaded) before `npm run test:db`; only `17_fixture_contract` and `seed-idempotency` read the fixture catalogue. All other pgTAP/DBM tests build their own rows and scope every count/order assertion to them (own category or ids), so they pass with or without the fixture rows. e2e relies on the seed (`supabase start` runs it).
 - Error mapping additions in `src/server/http/errors.ts` (unit-tested now, used by 03/05): P0001 `INSUFFICIENT_STOCK`, `VARIANT_UNAVAILABLE`, `RELEASE_EXCEEDS_RESERVED`, `IDEMPOTENCY_CONFLICT` → 409 with `details.variantIds` parsed from the JSON detail; `INVALID_LINES`, `INVALID_QUANTITY`, `INVALID_REASON`, `INVALID_REFERENCE`, `INVALID_IDEMPOTENCY_KEY` and SQLSTATE `22023` → 400 `VALIDATION_FAILED`; `CATEGORY_NOT_FOUND` → 404 `NOT_FOUND`; `CATEGORY_DEPTH` → 400; `23514`/`23505` → 400/409 with no raw message.
 
 ## 5. API & interfaces
@@ -1060,7 +1057,7 @@ const emptyToUndef = (v: unknown) => (v === '' ? undefined : v);
 const Paise = z.coerce.number().int().min(0).max(100_000_000);
 export const ListProductsQuery = z.object({
   category: z.preprocess(emptyToUndef, Slug.optional()),
-  q: z.preprocess(emptyToUndef, z.string().trim().min(2).max(80).optional()),
+  q: z.preprocess(emptyToUndef, z.string().trim().min(2).max(100).optional()),
   minPricePaise: z.preprocess(emptyToUndef, Paise.optional()),
   maxPricePaise: z.preprocess(emptyToUndef, Paise.optional()),
   inStock: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
@@ -1103,9 +1100,9 @@ listCategoryTree(db): Promise<CategoryDto[]>                                  //
 listProducts(db, q: ListProductsQuery): Promise<{ items: ProductCardDto[]; meta: ListMeta }>
   // Promise.all: catalogue_products(offset = (page-1)*pageSize), catalogue_category_counts(q,min,max,inStock),
   // catalogue_price_range(category,q). CATEGORY_NOT_FOUND → AppError NOT_FOUND.
-listFeaturedProducts(db, limit = 8): Promise<ProductCardDto[]>                // sort 'featured'
+listNewArrivals(db, limit = 8): Promise<ProductCardDto[]>                     // sort 'newest' (C8)
 getProductBySlug(db, slug): Promise<ProductDetailDto | null>                  // catalogue_product(); null → 404
-  // defaultVariantId: first in_stock, else low_stock, else first (variants already ordered)
+  // defaultVariantId (C7): valid active ?variant=<SKU>, else first not out_of_stock (low_stock counts, FR-5), else first (variants already ordered)
 
 // src/lib/catalogue/money.ts  (pure)
 formatPaise(paise: number): string                  // Intl en-IN INR, 0 fraction digits when whole
@@ -1138,7 +1135,7 @@ Route handlers: `withErrors` → parse with Zod → service with `createPublicCl
 | Stock states | ≥ 3 products each in_stock, low_stock (available ≤ threshold, > 0), out_of_stock; one variant with reserved > 0 (seed reserves via `reserve_stock` as postgres with key `seed-fixture-v1-reserve`) |
 | Search anchors | "Kumkum (100 g)", "Camphor (Pachai Karpooram)", "Brass Kuthu Vilakku" (3 variants: 6/9/12 inch, 12 inch ₹1,799 / MRP ₹2,199 = 18% off, 3 images), "Turmeric Powder" (`SAM-TUR-100G`, ₹49 / ₹60) |
 | Tamil | ≥ 3 products with `name_ta` (e.g. குங்குமம்), invented text |
-| Featured | 4 products `is_featured = true`, one of them out of stock |
+| New arrivals | `created_at` one day apart so `newest` order is deterministic; ≥ 1 of the 8 newest is out of stock (C8; no featured flag) |
 | Specs | Kuthu Vilakku: Material Brass, Height 12 inch, Weight Approx. 1.2 kg (in that order) |
 
 ### 6.2 Volume seed (ephemeral only)
@@ -1151,9 +1148,9 @@ After the PR is green and Raja approves: (1) `supabase db push` of the four migr
 ## 7. Environments, CI and Storage notes
 - **No new env vars.** Image URLs use `NEXT_PUBLIC_SUPABASE_URL`; the app still never holds the service-role key.
 - **Local:** `supabase/config.toml` `[storage] enabled = true` (needed to try real uploads in 03; fixtures do not need it). `seed.sql` loads on `supabase db reset`.
-- **CI (PR):** db job unchanged (pgTAP builds its own rows). Concurrency test (AC-23) cannot run inside pgTAP's single transaction: proposed `tests/db/stock-concurrency.test.ts` (tester-owned) using `pg` 8.23.1 (+ `@types/pg` 8.23.1, devDependencies) with 20 pooled connections against the job's local DB, run by `npm run test:db` after `supabase test db` (separate `vitest.db.config.ts`, node env), tagged `@writes`. e2e job unchanged (seeded stack; storage-api stays excluded because fixtures are static files).
+- **CI (PR):** db job adds `psql -f supabase/seed.sql` after `db start` (AC-29); other pgTAP builds and scopes its own rows (§4 notes). Concurrency test (AC-23) cannot run inside pgTAP's single transaction: proposed `tests/db/stock-concurrency.test.ts` (tester-owned) using `pg` 8.23.1 (+ `@types/pg` 8.23.1, devDependencies) with 20 pooled connections against the job's local DB, run by `npm run test:db` after `supabase test db` (separate `vitest.db.config.ts`, node env), tagged `@writes`. e2e job unchanged (seeded stack; storage-api stays excluded because fixtures are static files).
 - **Perf job** (`perf`, ephemeral stack + volume seed + `next start` + `scripts/perf-catalogue.ts`): runs nightly and on PRs whose diff touches `supabase/**`, `src/server/services/catalogue*`, `src/app/(store)/**` or `src/app/api/v1/catalogue/**`; gates AC-31; uploads `test-results/perf/` (90 days).
-- **Nightly hosted-checks (dev):** replaces "n/a until 02" with AC-33; growth guard (`tests/fixtures/growth-guard.ts`) adds the six tables.
+- **Nightly hosted-checks (dev):** replaces "n/a until 02" with AC-33; `stock_ledger_drift()` is called as `GET /rest/v1/rpc/stock_ledger_drift` (stable function, read-only) with `SUPABASE_SERVICE_ROLE_KEY` from the GitHub environment secret, set on that step only, never echoed; the step refuses to run when the target is prod (`SANNIDHI_PROD_REF`); growth guard (`tests/fixtures/growth-guard.ts`) adds the six tables.
 - **Hosted Storage:** the bucket and policies arrive with the migration push (Raja's OK). Nothing is uploaded to hosted Storage in 02. [Likely] On hosted Supabase the `allowed_mime_types`/`file_size_limit` columns exist, so limits apply; locally in a db-only stack they may not, so AC-28's limit part is checked by the hosted check, not pgTAP.
 
 ## 8. Proposed architecture changes (this feature holds the architecture lock; for Raja's approval)
