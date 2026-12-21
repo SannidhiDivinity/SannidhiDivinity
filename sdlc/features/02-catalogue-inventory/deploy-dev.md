@@ -20,18 +20,21 @@ the storefront e2e and the hosted catalogue checks all need the 02 tables and th
 - `psql` (PostgreSQL client): `brew install libpq && brew link --force libpq`. Check with `psql --version`.
 - The repo checked out on `main` and up to date (`git pull`), then `npm ci`.
 
-## 2. Apply the four 02 migrations to dev (changes the dev project)
+## 2. Apply the six 02 migrations to dev (changes the dev project)
 From the repo folder on `main`:
 1. `npx supabase login` (only if you are not signed in already).
 2. `npx supabase link --project-ref znduoausezaqavgyamzf` (asks for the dev database password).
-3. `npx supabase db push`. It must list exactly these four files, in this order. Answer `Y`.
+3. `npx supabase db push`. It must list exactly these six files, in this order. Answer `Y`.
    - `20261221000100_catalogue.sql`: categories, products, variants, images
    - `20261221000200_inventory.sql`: stock levels, the stock ledger, stock functions
    - `20261221000300_catalogue_read.sql`: search indexes and the public read functions
    - `20261221000400_catalogue_storage.sql`: Storage bucket `product-images` and its policies
+   - `20261221000500_category_depth_lock.sql`: category depth check holds under concurrent edits (review fix)
+   - `20261221000600_catalogue_tables_staff_only.sql`: raw catalogue tables readable by catalogue staff only;
+     the public anon key no longer reads them directly (security review fix)
 
    If it lists anything else, or `20261220000100_identity.sql` again, answer `n` and tell Claude.
-4. Check: `npx supabase migration list --linked` shows all five versions (01 + four 02) under both Local and
+4. Check: `npx supabase migration list --linked` shows all seven versions (01 + six 02) under both Local and
    Remote.
 
 If a push fails part-way, do not retry by hand. Copy the error text (it holds no secrets) to Claude. The

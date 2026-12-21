@@ -118,6 +118,8 @@ Done = six verification commands green in CI on the PR's last commit + `perf` jo
 
 - (builder, review fixes 1–3) New migration `20261221000500_category_depth_lock.sql` + `supabase/rollbacks/20261221000500_category_depth_lock.down.sql` (not in the plan's migration list). Reason: review finding (AC-16 race: two concurrent transactions could each pass the plain-read depth check and commit a 3-level tree). It `create or replace`s `private.categories_check_depth()` with the parent read `for share`; security definer, `search_path = ''`, errcode P0001 `CATEGORY_DEPTH` and the execute revoke from public, anon, authenticated, service_role kept; migration 1 untouched (02 holds the schema lock). Fix 1: `listProducts` makes one extra `catalogue_products` call (same filters and sort, offset 0, limit 1) only when the page is empty and page > 1. Fix 2: `updateSession` skips the session client for `/api/v1/catalogue(/…)` (matcher unchanged, security headers kept), so those public-cacheable responses never carry Set-Cookie.
 
+- (builder, review fix 4) New migration `20261221000600_catalogue_tables_staff_only.sql` + `supabase/rollbacks/20261221000600_catalogue_tables_staff_only.down.sql` (not in the plan's migration list), copied verbatim from spec §4 Migration 6. Reason: review finding (the anon key read `product_variants.low_stock_threshold` and `updated_by` staff UUIDs through PostgREST; breaks AC-13 and the definer-read-functions decision). Raja approved the security fix 2026-12-21 (decision card "Approve the fix"). Together with 0500 (review fix 3) the 02 migration set is now six files, 000100–000600; `deploy-dev.md` lists all six in order.
+
 ## Session log
 #### planner · plan · 2026-12-21
 - Read: CLAUDE.md, product.md, architecture.md (2026-12-21 decisions), roadmap.md (02 holds both locks), intent.md, spec.md (C1–C14, R1–R5, Parts A–C), 01 plan.md (deviations + session log), repo layout (src/, supabase/, tests/, e2e/, ci.yml, config.toml).
@@ -380,3 +382,13 @@ Done = six verification commands green in CI on the PR's last commit + `perf` jo
   - [Certain] No source, migration or other test touched. Scratch DBs dropped; cluster stopped.
   - [Likely] Part C traceability (spec) still needs an AC-35 row → 13_ (planner/architect doc, not edited here).
 - Next: builder — add `supabase/migrations/20261221000600_catalogue_tables_staff_only.sql` and rollback exactly as spec §4 Migration 6; then `npm run test:db`.
+
+#### builder · review fix 4 (migration 6, approved by Raja 2026-12-21) · 2026-12-21
+- Read: CLAUDE.md, architecture.md, spec.md §4 Migration 6 (architect 97019b2), plan.md (tester f92040a).
+- Produced: `supabase/migrations/20261221000600_catalogue_tables_staff_only.sql` and `supabase/rollbacks/20261221000600_catalogue_tables_staff_only.down.sql` (spec SQL verbatim); `deploy-dev.md` lists the six 02 migrations (000100–000600) and seven versions in `migration list`; Deviations entry above. No existing migration, test or app code touched; `src/types/database.ts` unchanged (grants/policies only).
+- Results: `npm run lint` 0 · `npm run typecheck` 0 · `npm run test` 64 files, 1488/1488. Scratch PG16 + pgTAP cluster `/tmp/pgv` (Supabase stub, all 7 migrations + seed.sql, fresh db dropped after, cluster stopped): `pg_prove supabase/tests/*.test.sql` 17 files (00–07, 10–18; there are 17 files on disk), 836/836 PASS, `13_` 283/283. Rollback: SELECT policies back to `*_select_anon`/`*_select_auth`, anon SELECT grant restored; re-applying 0600 returns to `*_select_staff`, anon no privilege; suite green again. Not run here: `npm run test:db` via Supabase CLI (no Docker), DBM, `npm run test:e2e`, `npm run build` (no app code changed; CI authoritative).
+- State: done (review fix 4).
+- Assumptions / open issues:
+  - [Certain] Nightly `migration-drift` fails until Raja applies 0500 and 0600 to dev (manual, his OK), per deploy-dev.md.
+  - [Likely] Part C traceability still needs an AC-35 row (planner/architect doc).
+- Next: verifier — review fixes 1–4.
