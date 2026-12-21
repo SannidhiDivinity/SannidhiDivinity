@@ -3,12 +3,15 @@
 -- changes the count and fails the plan. Storage rows of §2.1 are in 16_catalogue_storage.
 -- Definer read functions are called as every principal with inactive category, inactive product,
 -- product without an active variant, inactive variant and inactive image present: none may leak.
+-- AC-35 (review fix 4, test change approved by Raja 2026-12-21): the four raw catalogue tables are staff-only, so
+-- their select cells expect denied (anon) or none (customer, FO, PC, PR) instead of vis.
 -- Own rows only (ids a1300000-…, slugs tst-p13-…). Expect values:
 --   vis = sees only the visible own rows · all = sees every own row · ok = the write/call succeeds
 --   refused = 42501, or 0 rows affected/seen (function calls: must raise 42501)
+--   denied = must raise 42501 (no grant) · none = must succeed and see 0 own rows (RLS), including visible rows
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(281);
+select plan(283);
 
 select tests.create_user('p13-customer');
 select tests.create_user('p13-sa', array['store_admin']::public.staff_role[]);
@@ -50,7 +53,7 @@ create table tests.p13_matrix (seq serial, object text, op text, principal text,
 insert into tests.p13_matrix (object, op, principal, expect)
 select o, op, p, case
     when o in ('categories', 'products', 'product_variants', 'product_images') and op = 'select'
-      then case when p in ('SA', 'IO', 'service_role') then 'all' else 'vis' end
+      then case when p in ('SA', 'IO', 'service_role') then 'all' when p = 'anon' then 'denied' else 'none' end
     when o in ('categories', 'products', 'product_variants', 'product_images') and op in ('insert', 'update')
       then case when p in ('SA', 'service_role') then 'ok' else 'refused' end
     when o in ('categories', 'products', 'product_variants') and op = 'delete' then 'refused'
@@ -216,6 +219,8 @@ begin
     when 'vis' then v_state is null and v_n = v_vis
     when 'all' then v_state is null and v_n = v_all
     when 'ok' then v_state is null and v_n >= 1
+    when 'denied' then v_state = '42501'
+    when 'none' then v_state is null and v_n = 0
     when 'refused' then
       case when p_op = 'execute' then v_state = '42501'
            else v_state = '42501' or (v_state is null and v_n = 0) end
@@ -257,11 +262,24 @@ select ok((select not bool_or(c.relforcerowsecurity) and bool_and(c.relrowsecuri
             where c.oid in ('public.categories'::regclass, 'public.products'::regclass, 'public.product_variants'::regclass,
                             'public.product_images'::regclass, 'public.inventory_levels'::regclass, 'public.stock_movements'::regclass)),
   'NFR-S1 RLS on (not forced) for all six 02 tables');
+select is(
+  (select array_agg(t || ':' || p order by t, p)
+     from unnest(array['public.categories', 'public.products', 'public.product_variants', 'public.product_images']) t,
+          unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+    where has_table_privilege('anon', t, p)),
+  null::text[], 'AC-35 anon holds no SELECT, INSERT, UPDATE or DELETE privilege on the four catalogue tables');
+select is(
+  (select array_agg(tablename || '.' || policyname order by 1) from pg_policies
+    where schemaname = 'public' and tablename in ('categories', 'products', 'product_variants', 'product_images')
+      and cmd in ('SELECT', 'ALL') and roles && array['anon', 'public']::name[]),
+  null::text[], 'AC-35 no select policy on the four catalogue tables targets anon');
 select tests.as('anon');
-select is((select count(*)::int from public.product_variants v where v.id::text like 'a1300000-%' and not v.is_active), 0,
-  'FR-2 anon reading the table directly sees no inactive variant');
-select is((select count(*)::int from public.product_images i where i.id::text like 'a1300000-%' and not i.is_active), 0,
-  'FR-2 anon reading the table directly sees no inactive image');
+select throws_ok(
+  $$select sku, low_stock_threshold, updated_by from public.product_variants where sku = 'TST-P13-VIS'$$,
+  '42501', null, 'AC-35 anon reading product_variants (sku, low_stock_threshold, updated_by) is refused with 42501');
+select tests.as('p13-customer');
+select is((select count(*)::int from public.product_variants v where v.id = 'a1300000-0000-4000-8000-000000000021'), 0,
+  'AC-35 customer reads 0 rows of product_variants, even the active visible variant (no low_stock_threshold or updated_by)');
 select tests.as('postgres');
 select is((select on_hand || '/' || reserved from public.inventory_levels where variant_id = 'a1300000-0000-4000-8000-000000000021'),
   '13/2', 'AC-27 net effect on stock: 3 allowed receives (SA, IO, service_role), 1 reserve and 1 release by service_role');
