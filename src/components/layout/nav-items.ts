@@ -8,7 +8,7 @@ export type NavItem = { label: string; href?: string };
  */
 export const mainNavItems: NavItem[] = [
   { label: messages.nav.home, href: '/' },
-  { label: messages.nav.shop },
+  { label: messages.nav.shop, href: '/shop' },
   { label: messages.nav.kits },
   { label: messages.nav.priest },
   { label: messages.nav.poojas },
