@@ -1,0 +1,533 @@
+// Step 5 — CI workflow `.github/workflows/ci.yml` (spec §6.5, AC-30/31/32, zero-growth rule 1).
+// The regression.yml part (AC-33, C8, C9, hosted grep-invert) is added to this file in step 17.
+// Static checks only: the real proof is the first PR run (AC-30 wall-clock, evidence artifacts).
+// Contract (builder): jobs exactly changes, quality, db, e2e, ci-result; suites gated on
+// `needs.changes.outputs.code == 'true'`; no `secrets.` anywhere in ci.yml; every suite job ends with
+// `npm run regression:summary -- --job <job>` and an `actions/upload-artifact@v4` step, both `if: always()`.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { parseYaml, type YamlValue } from '../../fixtures/parse/yaml';
+
+const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const CI_PATH = join(ROOT, '.github/workflows/ci.yml');
+
+type Obj = { [key: string]: YamlValue };
+type Step = Obj & { name?: string; uses?: string; run?: string; if?: string; with?: Obj; env?: Obj; shell?: string };
+type Job = Obj & { needs?: string | string[]; if?: string; steps?: Step[]; 'timeout-minutes'?: number; outputs?: Obj; env?: Obj };
+
+const asObj = (v: YamlValue | undefined): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {});
+const raw = (): string => readFileSync(CI_PATH, 'utf8');
+const workflow = (): Obj => asObj(parseYaml(raw()));
+const jobs = (): Record<string, Job> => asObj(workflow().jobs) as Record<string, Job>;
+const job = (name: string): Job => {
+  const j = jobs()[name];
+  expect(j, `job ${name} exists`).toBeDefined();
+  return j;
+};
+const steps = (name: string): Step[] => (job(name).steps ?? []) as Step[];
+const needsOf = (j: Job): string[] => (Array.isArray(j.needs) ? j.needs.map(String) : j.needs ? [String(j.needs)] : []);
+const stepText = (s: Step): string => JSON.stringify(s);
+const indexOfStep = (name: string, pattern: RegExp): number => steps(name).findIndex((s) => pattern.test(stepText(s)));
+const SUITE_JOBS = ['quality', 'db', 'e2e'] as const;
+
+describe('yaml-lite helper (self-check so failures below point at ci.yml, not the parser)', () => {
+  it('parses nested maps, same-indent sequences, block scalars and flow lists', () => {
+    const doc = asObj(
+      parseYaml(
+        [
+          'on:',
+          '  push:',
+          '    branches: [main]',
+          'jobs:',
+          '  a:',
+          '    steps:',
+          '    - uses: x/y@v1',
+          '      with:',
+          '        path: |',
+          '          one/',
+          '          two/',
+          '    - run: echo "k: v" # trailing comment',
+        ].join('\n'),
+      ),
+    );
+    expect(asObj(asObj(doc.on).push).branches).toEqual(['main']);
+    const s = (asObj(asObj(doc.jobs).a).steps as Step[]) ?? [];
+    expect(s[0].uses).toBe('x/y@v1');
+    expect(asObj(s[0].with).path).toBe('one/\ntwo/\n');
+    expect(s[1].run).toBe('echo "k: v"');
+  });
+});
+
+describe('ci.yml (spec §6.5)', () => {
+  it('AC-30 ci.yml exists', () => {
+    expect(existsSync(CI_PATH)).toBe(true);
+  });
+
+  it('AC-30 runs on pull_request and on push to main', () => {
+    const on = asObj(workflow().on);
+    expect('pull_request' in on).toBe(true);
+    const branches = asObj(on.push).branches;
+    expect(Array.isArray(branches) ? branches : [branches]).toContain('main');
+  });
+
+  it('AC-30 concurrency group per ref, cancelling superseded PR runs', () => {
+    const c = asObj(workflow().concurrency);
+    expect(String(c.group)).toMatch(/ci-.*github\.ref/);
+    const cancel = c['cancel-in-progress'];
+    expect(cancel === true || /pull_request/.test(String(cancel))).toBe(true);
+  });
+
+  it('AC-30 token permissions are read-only (contents: read, nothing writes)', () => {
+    expect(asObj(workflow().permissions).contents).toBe('read');
+    expect(raw()).not.toMatch(/:\s*write\b/);
+    expect(raw()).not.toMatch(/permissions:\s*write-all/);
+  });
+
+  it('AC-30 has exactly the jobs changes, quality, db, e2e, ci-result', () => {
+    expect(Object.keys(jobs()).sort()).toEqual(['changes', 'ci-result', 'db', 'e2e', 'quality']);
+  });
+
+  it('AC-30 PR CI uses no repository secrets (ephemeral stacks only, zero-growth rule 1)', () => {
+    expect(raw()).not.toMatch(/secrets\./);
+    expect(raw()).not.toMatch(/SUPABASE_ACCESS_TOKEN|SUPABASE_DB_PASSWORD|--project-ref|supabase link/);
+  });
+
+  it('AC-30 every action is pinned to a version tag, never a branch', () => {
+    const uses = Object.values(jobs()).flatMap((j) => ((j.steps ?? []) as Step[]).map((s) => s.uses).filter(Boolean));
+    expect(uses.length).toBeGreaterThan(0);
+    for (const u of uses) expect(String(u), String(u)).toMatch(/^[\w.-]+\/[\w./-]+@(v\d[\w.]*|[0-9a-f]{40})$/);
+  });
+
+  it('AC-32 changes job exposes a `code` output and lists changed files in the job summary', () => {
+    const c = job('changes');
+    expect(String(asObj(c.outputs).code ?? '')).toMatch(/\$\{\{\s*steps\.[\w-]+\.outputs\.code\s*\}\}/);
+    expect(JSON.stringify(c)).toMatch(/GITHUB_STEP_SUMMARY/);
+  });
+
+  it('AC-32 docs-only filter: `code` is false only for sdlc/** and **/*.md changes', () => {
+    const text = JSON.stringify(job('changes'));
+    expect(text).toContain('sdlc/**');
+    expect(text).toContain('**/*.md');
+    expect(text).toMatch(/dorny\/paths-filter@v3|git diff --name-only/);
+  });
+
+  it.each(SUITE_JOBS)('AC-30 %s needs changes and runs only when code changed', (name) => {
+    const j = job(name);
+    expect(needsOf(j)).toContain('changes');
+    expect(String(j.if ?? '')).toMatch(/needs\.changes\.outputs\.code\s*==\s*'true'/);
+  });
+
+  it('AC-30 timeouts: quality 10, db 10, e2e 15 minutes', () => {
+    expect(job('quality')['timeout-minutes']).toBe(10);
+    expect(job('db')['timeout-minutes']).toBe(10);
+    expect(job('e2e')['timeout-minutes']).toBe(15);
+  });
+
+  it.each(SUITE_JOBS)('AC-30 %s sets up Node from .nvmrc with the npm cache, then npm ci', (name) => {
+    const setup = steps(name).find((s) => String(s.uses ?? '').startsWith('actions/setup-node@'));
+    expect(setup, 'setup-node step').toBeDefined();
+    expect(asObj(setup?.with)['node-version-file']).toBe('.nvmrc');
+    expect(asObj(setup?.with).cache).toBe('npm');
+    expect(indexOfStep(name, /npm ci\b/)).toBeGreaterThan(-1);
+  });
+
+  it('AC-30 quality runs lint → typecheck → unit (JUnit) → build → check:bundle, in that order', () => {
+    const order = [
+      /npm run lint/,
+      /npm run typecheck/,
+      /vitest run.*--reporter=junit.*test-results\/unit\/junit\.xml|npm run test\b/,
+      /npm run build/,
+      /npm run check:bundle/,
+    ].map((p) => indexOfStep('quality', p));
+    for (const i of order) expect(i).toBeGreaterThan(-1);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('AC-31 quality writes unit JUnit to test-results/unit/junit.xml', () => {
+    const text = JSON.stringify(job('quality'));
+    // either explicit reporter flags or CI=true, which vitest.config.ts turns into the junit reporter
+    expect(/test-results\/unit\/junit\.xml/.test(text) || /"CI":\s*"?true"?/.test(text)).toBe(true);
+  });
+
+  it('AC-30 quality build uses dummy public Supabase env (no secret)', () => {
+    const build = steps('quality').find((s) => /npm run build/.test(String(s.run ?? '')));
+    const env = { ...asObj(job('quality').env), ...asObj(build?.env) };
+    expect(Object.keys(env)).toContain('NEXT_PUBLIC_SUPABASE_URL');
+    expect(Object.keys(env).some((k) => /^NEXT_PUBLIC_SUPABASE_(ANON|PUBLISHABLE)_KEY$/.test(k))).toBe(true);
+    expect(Object.keys(env).some((k) => /SERVICE_ROLE|SECRET_KEY/.test(k))).toBe(false);
+  });
+
+  it('AC-30 db uses supabase/setup-cli@v1 pinned to the package.json CLI version', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> };
+    const cli = steps('db').find((s) => String(s.uses ?? '').startsWith('supabase/setup-cli@v1'));
+    expect(cli, 'setup-cli step').toBeDefined();
+    expect(String(asObj(cli?.with).version)).toBe(pkg.devDependencies.supabase);
+  });
+
+  it('AC-30 db starts Postgres only (`supabase db start`) and tees pgTAP output with pipefail', () => {
+    const start = indexOfStep('db', /supabase db start/);
+    expect(start).toBeGreaterThan(-1);
+    expect(JSON.stringify(job('db'))).not.toMatch(/supabase start\b/);
+    const testIdx = indexOfStep('db', /(supabase test db|npm run test:db).*\|\s*tee\s+test-results\/db\/pgtap\.tap/);
+    expect(testIdx).toBeGreaterThan(start);
+    const testStep = steps('db')[testIdx];
+    expect(/set -o pipefail|set -euo pipefail|set -eo pipefail/.test(String(testStep.run)) || testStep.shell === 'bash').toBe(true);
+  });
+
+  it('PLAN-5 db checks src/types/database.ts against the migrations (scripts/check-db-types.sh)', () => {
+    expect(indexOfStep('db', /scripts\/check-db-types\.sh/)).toBeGreaterThan(indexOfStep('db', /supabase db start/));
+    const script = readFileSync(join(ROOT, 'scripts/check-db-types.sh'), 'utf8');
+    expect(script).toMatch(/supabase gen types typescript --local/);
+    expect(script).toMatch(/\bdiff\b/);
+    expect(script).toMatch(/src\/types\/database\.ts/);
+  });
+
+  it('AC-30 e2e starts a local stack without unused services but keeps auth, rest, kong and mail', () => {
+    const start = steps('e2e').find((s) => /supabase start\b/.test(String(s.run ?? '')));
+    expect(start, 'supabase start step').toBeDefined();
+    const cmd = String(start?.run);
+    const excluded = (/(?:-x|--exclude)[\s=]+([\w,-]+)/.exec(cmd)?.[1] ?? '').split(',');
+    expect(excluded).toContain('studio');
+    for (const keep of ['gotrue', 'postgrest', 'kong', 'mailpit', 'inbucket']) expect(excluded).not.toContain(keep);
+  });
+
+  it('AC-30 e2e exports the local stack env (`supabase status -o env`) to later steps', () => {
+    const s = steps('e2e').find((x) => /supabase status (-o|--output)[\s=]env/.test(String(x.run ?? '')));
+    expect(s, 'status step').toBeDefined();
+    expect(String(s?.run)).toMatch(/GITHUB_ENV/);
+  });
+
+  it('AC-30 e2e caches Playwright browsers and installs chromium with deps', () => {
+    const cache = steps('e2e').find((s) => String(s.uses ?? '').startsWith('actions/cache@'));
+    expect(String(asObj(cache?.with).path ?? '')).toContain('~/.cache/ms-playwright');
+    expect(indexOfStep('e2e', /npx playwright install --with-deps chromium/)).toBeGreaterThan(-1);
+  });
+
+  it('AC-30 e2e builds the app, then runs the Playwright suite', () => {
+    const build = indexOfStep('e2e', /npm run build/);
+    const run = indexOfStep('e2e', /npm run test:e2e|npx playwright test/);
+    expect(build).toBeGreaterThan(-1);
+    expect(run).toBeGreaterThan(build);
+  });
+
+  it.each(SUITE_JOBS)('AC-31 %s runs regression:summary for its job with if: always()', (name) => {
+    const s = steps(name).find((x) => /npm run regression:summary -- --job/.test(String(x.run ?? '')));
+    expect(s, 'summary step').toBeDefined();
+    expect(String(s?.run)).toMatch(new RegExp(`--job\\s+${name}\\b`));
+    expect(String(s?.if ?? '')).toMatch(/always\(\)/);
+  });
+
+  it.each(SUITE_JOBS)('AC-31 %s uploads evidence: name, paths, if: always(), 90 days', (name) => {
+    const s = steps(name).find((x) => String(x.uses ?? '').startsWith('actions/upload-artifact@v4'));
+    expect(s, 'upload-artifact step').toBeDefined();
+    expect(String(s?.if ?? '')).toMatch(/always\(\)/);
+    const w = asObj(s?.with);
+    expect(String(w.name).replace(/\s+/g, '')).toBe(`evidence-ci-\${{github.run_id}}-${name}`);
+    const paths = String(w.path);
+    expect(paths).toContain('test-results/');
+    expect(paths).toContain('playwright-report/');
+    expect(Number(w['retention-days'])).toBe(90);
+    // summary runs before the upload so summary.json is in the artifact
+    const summaryIdx = indexOfStep(name, /regression:summary/);
+    const uploadIdx = indexOfStep(name, /actions\/upload-artifact@v4/);
+    expect(summaryIdx).toBeGreaterThan(-1);
+    expect(summaryIdx).toBeLessThan(uploadIdx);
+  });
+
+  it('AC-32 ci-result always runs, needs every job and fails on failure or cancellation', () => {
+    const j = job('ci-result');
+    expect(String(j.if ?? '')).toMatch(/always\(\)/);
+    expect(needsOf(j).sort()).toEqual(['changes', 'db', 'e2e', 'quality']);
+    const text = JSON.stringify(j);
+    expect(text).toMatch(/failure/);
+    expect(text).toMatch(/cancelled/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Step 17 — `.github/workflows/regression.yml` (spec §6.6, AC-33, C8, C9, zero-growth rules 1–4).
+// Contract (builder):
+//   on: schedule cron '30 20 * * *' (02:00 IST, target dev) + workflow_dispatch inputs target (choice
+//       dev|staging|prod, default dev) and base_url (optional).
+//   concurrency group `regression-${{ inputs.target || 'dev' }}`, cancel-in-progress false.
+//   permissions: contents read at top level; only `notify` gets issues: write.
+//   jobs (at least): quality, db (C8: unit + pgTAP on an ephemeral stack, no environment, no secrets),
+//       e2e-hosted, migration-drift, hosted-checks (dev/staging only), smoke (prod only), notify.
+//   The target is written as `inputs.target || 'dev'` so schedule runs (no inputs) target dev.
+//   Jobs that read hosted secrets declare `environment: ${{ inputs.target || 'dev' }}`.
+//   Hosted e2e excludes "@writes|@local-mail|@local-only" (CLI --grep-invert or env E2E_GREP_INVERT).
+//   prod: `--grep @smoke` only, a guard step that exits 1 when the grep is missing, and no service-role
+//       secret referenced anywhere in the job. Drift is compare-only (C9): never push/apply/repair/reset.
+//   Every job except notify: regression:summary `--job <job>` + upload-artifact@v4
+//       `evidence-regression-${{ inputs.target || 'dev' }}-${{ github.run_id }}-<job>`, 90 days, if: always().
+//   notify: if failure() && schedule; needs every other job; gh issue create / comment on the open issue
+//       labelled regression-failure, assigned to github.repository_owner, with the run link.
+// ---------------------------------------------------------------------------------------------------------
+const REG_PATH = join(ROOT, '.github/workflows/regression.yml');
+const regRaw = (): string => readFileSync(REG_PATH, 'utf8');
+const regWorkflow = (): Obj => asObj(parseYaml(regRaw()));
+const regJobs = (): Record<string, Job> => asObj(regWorkflow().jobs) as Record<string, Job>;
+const regJob = (name: string): Job => {
+  const j = regJobs()[name];
+  expect(j, `regression job ${name} exists`).toBeDefined();
+  return j ?? ({} as Job);
+};
+const regSteps = (name: string): Step[] => (regJob(name).steps ?? []) as Step[];
+const regStepIndex = (name: string, pattern: RegExp): number => regSteps(name).findIndex((s) => pattern.test(stepText(s)));
+const TARGET_EXPR = /inputs\.target\s*\|\|\s*'dev'/;
+const HOSTED_JOBS = ['e2e-hosted', 'migration-drift', 'hosted-checks'] as const;
+const EPHEMERAL_JOBS = ['quality', 'db'] as const;
+const SECRET_JOBS = [...HOSTED_JOBS, 'smoke'] as const;
+const EVIDENCE_JOBS = [...EPHEMERAL_JOBS, ...HOSTED_JOBS, 'smoke'] as const;
+const SERVICE_ROLE = /SERVICE_ROLE|SECRET_KEY|service_role/;
+/** `if:` that keeps a job off prod: `(inputs.target || 'dev') != 'prod'`, or an explicit dev/staging test. */
+const notOnProd = (cond: string): boolean =>
+  /!=\s*'prod'/.test(cond) || (/==\s*'dev'/.test(cond) && /==\s*'staging'/.test(cond) && !/'prod'/.test(cond));
+const onlyOnProd = (cond: string): boolean => /==\s*'prod'/.test(cond) && !/!=\s*'prod'/.test(cond);
+
+describe('regression.yml (spec §6.6, AC-33, C8, C9)', () => {
+  it('AC-33 regression.yml exists', () => {
+    expect(existsSync(REG_PATH)).toBe(true);
+  });
+
+  it('AC-33 nightly schedule at 30 20 * * * (02:00 IST)', () => {
+    const schedule = asObj(regWorkflow().on).schedule;
+    const crons = (Array.isArray(schedule) ? schedule : []).map((s) => String(asObj(s).cron));
+    expect(crons).toEqual(['30 20 * * *']);
+  });
+
+  it('AC-33 workflow_dispatch: target choice dev|staging|prod (default dev) and optional base_url', () => {
+    const inputs = asObj(asObj(asObj(regWorkflow().on).workflow_dispatch).inputs);
+    const target = asObj(inputs.target);
+    expect(target.type).toBe('choice');
+    expect(target.options).toEqual(['dev', 'staging', 'prod']);
+    expect(target.default).toBe('dev');
+    const baseUrl = asObj(inputs.base_url);
+    expect('base_url' in inputs).toBe(true);
+    expect(baseUrl.required === undefined || baseUrl.required === false).toBe(true);
+  });
+
+  it('AC-33 does not run on push or pull_request (PRs use ci.yml)', () => {
+    const on = asObj(regWorkflow().on);
+    expect(Object.keys(on).sort()).toEqual(['schedule', 'workflow_dispatch']);
+  });
+
+  it('AC-33 concurrency group regression-<target>, never cancelling a running regression', () => {
+    const c = asObj(regWorkflow().concurrency);
+    const group = String(c.group).replace(/\s+/g, '');
+    expect(group).toBe("regression-${{inputs.target||'dev'}}");
+    expect(c['cancel-in-progress']).toBe(false);
+  });
+
+  it('AC-33 permissions: contents read at the top; only notify may write (issues)', () => {
+    expect(asObj(regWorkflow().permissions).contents).toBe('read');
+    expect(regRaw()).not.toMatch(/write-all/);
+    for (const [name, j] of Object.entries(regJobs())) {
+      const perms = asObj(j.permissions);
+      const writes = Object.entries(perms).filter(([, v]) => v === 'write').map(([k]) => k);
+      if (name === 'notify') expect(writes).toEqual(['issues']);
+      else expect(writes, `${name} writes`).toEqual([]);
+    }
+  });
+
+  it('AC-33 has the jobs quality, db, e2e-hosted, migration-drift, hosted-checks, smoke, notify', () => {
+    const names = Object.keys(regJobs());
+    for (const n of ['quality', 'db', 'e2e-hosted', 'migration-drift', 'hosted-checks', 'smoke', 'notify']) {
+      expect(names, n).toContain(n);
+    }
+  });
+
+  it('AC-33 every action is pinned to a version tag, never a branch', () => {
+    const uses = Object.values(regJobs()).flatMap((j) => ((j.steps ?? []) as Step[]).map((s) => s.uses).filter(Boolean));
+    expect(uses.length).toBeGreaterThan(0);
+    for (const u of uses) expect(String(u), String(u)).toMatch(/^[\w.-]+\/[\w./-]+@(v\d[\w.]*|[0-9a-f]{40})$/);
+  });
+
+  it.each(HOSTED_JOBS)('AC-33 %s runs for dev and staging only (never prod)', (name) => {
+    expect(notOnProd(String(regJob(name).if ?? '')), String(regJob(name).if)).toBe(true);
+  });
+
+  it('AC-33 smoke runs for prod only', () => {
+    expect(onlyOnProd(String(regJob('smoke').if ?? '')), String(regJob('smoke').if)).toBe(true);
+  });
+
+  it.each(SECRET_JOBS)('AC-33 %s takes its secrets from environment ${{ inputs.target || \'dev\' }}', (name) => {
+    expect(String(regJob(name).environment ?? '')).toMatch(TARGET_EXPR);
+  });
+
+  it('AC-33 the target always defaults to dev (schedule runs have no inputs)', () => {
+    const refs = regRaw().match(/inputs\.target[^}\n]*/g) ?? [];
+    expect(refs.length).toBeGreaterThan(0);
+    for (const r of refs) expect(r, r).toMatch(TARGET_EXPR);
+  });
+
+  // ---- C8: unit + pgTAP on an ephemeral stack ------------------------------------------------------------
+  it.each(EPHEMERAL_JOBS)('C8 %s is ephemeral: no environment, no secrets, never on prod', (name) => {
+    const j = regJob(name);
+    expect(j.environment, `${name} environment`).toBeUndefined();
+    expect(JSON.stringify(j)).not.toMatch(/secrets\./);
+    expect(JSON.stringify(j)).not.toMatch(/supabase link|--project-ref|--linked|SUPABASE_ACCESS_TOKEN|SUPABASE_DB_PASSWORD/);
+    expect(notOnProd(String(j.if ?? '')), String(j.if)).toBe(true);
+  });
+
+  it('C8 quality runs the unit suite with JUnit output', () => {
+    const text = JSON.stringify(regJob('quality'));
+    expect(regStepIndex('quality', /npm ci\b/)).toBeGreaterThan(-1);
+    expect(regStepIndex('quality', /vitest run|npm run test\b/)).toBeGreaterThan(-1);
+    expect(/test-results\/unit\/junit\.xml/.test(text) || /"CI":\s*"?true"?/.test(text)).toBe(true);
+  });
+
+  it('C8 db starts an ephemeral Postgres from the migrations and tees pgTAP with pipefail', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> };
+    const cli = regSteps('db').find((s) => String(s.uses ?? '').startsWith('supabase/setup-cli@v1'));
+    expect(cli, 'setup-cli step').toBeDefined();
+    expect(String(asObj(cli?.with).version)).toBe(pkg.devDependencies.supabase);
+    const start = regStepIndex('db', /supabase db start/);
+    expect(start).toBeGreaterThan(-1);
+    const tap = regStepIndex('db', /(supabase test db|npm run test:db).*\|\s*tee\s+test-results\/db\/pgtap\.tap/);
+    expect(tap).toBeGreaterThan(start);
+    const s = regSteps('db')[tap];
+    expect(/set -[a-z]*o pipefail|set -o pipefail/.test(String(s?.run)) || s?.shell === 'bash').toBe(true);
+  });
+
+  // ---- hosted e2e (zero-growth) -------------------------------------------------------------------------
+  it('Zero-growth 1 e2e-hosted excludes @writes, @local-mail and @local-only', () => {
+    const j = regJob('e2e-hosted');
+    const text = JSON.stringify(j);
+    const cli = /--grep-invert[\s=]+\\?["']?([^"'\\\s]+)/.exec(text)?.[1];
+    const env = { ...asObj(regWorkflow().env), ...asObj(j.env), ...Object.assign({}, ...regSteps('e2e-hosted').map((s) => asObj(s.env))) };
+    const envInvert = env.E2E_GREP_INVERT ? String(env.E2E_GREP_INVERT) : undefined;
+    const exclusion = cli ?? envInvert ?? '';
+    expect(exclusion.split('|').sort()).toEqual(['@local-mail', '@local-only', '@writes']);
+    expect(text).not.toMatch(/--grep[\s=]+\\?["']?@writes/);
+  });
+
+  it('AC-33 e2e-hosted targets the deployed URL with admin-api OTP and E2E_TARGET=hosted', () => {
+    const j = regJob('e2e-hosted');
+    const text = JSON.stringify(j);
+    expect(text).toMatch(/"E2E_TARGET":\s*"hosted"/);
+    expect(text).toMatch(/"E2E_OTP_SOURCE":\s*"admin-api"/);
+    expect(text).toMatch(/"BASE_URL":\s*"\$\{\{\s*inputs\.base_url\s*\|\|\s*vars\.BASE_URL\s*\}\}"/);
+    expect(text).toMatch(/VERCEL_AUTOMATION_BYPASS_SECRET/);
+    expect(text).toMatch(/secrets\.SUPABASE_SERVICE_ROLE_KEY/);
+    expect(regStepIndex('e2e-hosted', /npm run test:e2e|npx playwright test|playwright test/)).toBeGreaterThan(-1);
+    expect(regStepIndex('e2e-hosted', /npx playwright install( --with-deps)? chromium/)).toBeGreaterThan(-1);
+  });
+
+  it('Zero-growth 1 hosted jobs never start a local stack or write fixtures outside global setup', () => {
+    for (const name of HOSTED_JOBS) {
+      const text = JSON.stringify(regJob(name));
+      expect(text, name).not.toMatch(/supabase (db )?start\b/);
+      expect(text, name).not.toMatch(/grant:admin|grant-store-admin|purge-dev/);
+    }
+  });
+
+  it('Zero-growth 4 e2e-hosted runs the growth guard (global teardown) and fails the job on growth', () => {
+    // The guard lives in e2e/global-teardown.ts and only runs when E2E_TARGET=hosted and a service key is set.
+    const text = JSON.stringify(regJob('e2e-hosted'));
+    expect(text).toMatch(/"E2E_TARGET":\s*"hosted"/);
+    expect(text).not.toMatch(/continue-on-error["']?:\s*true/);
+    const teardown = readFileSync(join(ROOT, 'e2e/global-teardown.ts'), 'utf8');
+    expect(teardown).toMatch(/assertNoGrowth/);
+  });
+
+  // ---- prod smoke ---------------------------------------------------------------------------------------
+  it('AC-33 smoke runs @smoke only', () => {
+    const run = regSteps('smoke').find((s) => /playwright test|npm run test:smoke|npm run test:e2e/.test(String(s.run ?? '')));
+    expect(run, 'playwright step').toBeDefined();
+    const text = JSON.stringify(regJob('smoke'));
+    expect(/npm run test:smoke/.test(String(run?.run)) || /--grep[\s=]+\\?["']?@smoke/.test(text)).toBe(true);
+    expect(text).not.toMatch(/--grep-invert/);
+  });
+
+  it('AC-33 smoke fails fast when the @smoke grep is missing (guard step before Playwright)', () => {
+    const guard = regStepIndex('smoke', /@smoke[\s\S]*exit 1|exit 1[\s\S]*@smoke/);
+    const run = regStepIndex('smoke', /playwright test|npm run test:smoke|npm run test:e2e/);
+    expect(guard).toBeGreaterThan(-1);
+    expect(run).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(run);
+  });
+
+  it('AC-33 prod has no service-role secret: smoke references none, nor does workflow-level env', () => {
+    expect(JSON.stringify(regJob('smoke'))).not.toMatch(SERVICE_ROLE);
+    expect(JSON.stringify(regJob('smoke'))).not.toMatch(/SUPABASE_ACCESS_TOKEN|SUPABASE_DB_PASSWORD/);
+    expect(JSON.stringify(asObj(regWorkflow().env))).not.toMatch(/secrets\./);
+  });
+
+  it('AC-33 every job that references the service-role secret is kept off prod', () => {
+    for (const [name, j] of Object.entries(regJobs())) {
+      if (!SERVICE_ROLE.test(JSON.stringify(j))) continue;
+      expect(notOnProd(String(j.if ?? '')), `${name}: ${String(j.if)}`).toBe(true);
+    }
+  });
+
+  // ---- C9: drift compare only ---------------------------------------------------------------------------
+  it('C9 migration-drift links the project and lists migrations (compare only)', () => {
+    const text = JSON.stringify(regJob('migration-drift'));
+    expect(text).toMatch(/supabase link --project-ref/);
+    expect(text).toMatch(/supabase migration list --linked/);
+    expect(text).toMatch(/secrets\.SUPABASE_ACCESS_TOKEN/);
+    expect(text).toMatch(/secrets\.SUPABASE_DB_PASSWORD/);
+    expect(text).toMatch(/vars\.SUPABASE_PROJECT_REF/);
+    expect(text).toMatch(/exit 1|::error::/);
+  });
+
+  it('C9 nothing in regression.yml applies, repairs or resets a hosted database', () => {
+    const raw = regRaw();
+    expect(raw).not.toMatch(/supabase db push/);
+    expect(raw).not.toMatch(/supabase migration (up|repair)/);
+    expect(raw).not.toMatch(/supabase db reset[^\n]*--linked/);
+    expect(raw).not.toMatch(/supabase (config push|secrets set)/);
+  });
+
+  // ---- hosted checks ------------------------------------------------------------------------------------
+  it('AC-33 hosted-checks: auth settings, health p95 ≤ 800 ms over 20 calls, catalogue placeholder', () => {
+    const text = JSON.stringify(regJob('hosted-checks'));
+    expect(text).toMatch(/\/auth\/v1\/settings/);
+    expect(text).toMatch(/\/api\/v1\/health/);
+    expect(text).toMatch(/\b20\b/);
+    expect(text).toMatch(/\b800\b/);
+    expect(text).toMatch(/n\/a until 02/);
+    expect(text).not.toMatch(SERVICE_ROLE);
+  });
+
+  // ---- evidence -----------------------------------------------------------------------------------------
+  it.each(EVIDENCE_JOBS)('AC-31 %s writes a summary and uploads evidence (90 days, if: always())', (name) => {
+    const summary = regSteps(name).find((x) => /npm run regression:summary -- --job/.test(String(x.run ?? '')));
+    expect(summary, 'summary step').toBeDefined();
+    expect(String(summary?.run)).toMatch(new RegExp(`--job\\s+${name}(\\s|$)`));
+    expect(String(summary?.if ?? '')).toMatch(/always\(\)/);
+    const up = regSteps(name).find((x) => String(x.uses ?? '').startsWith('actions/upload-artifact@v4'));
+    expect(up, 'upload-artifact step').toBeDefined();
+    expect(String(up?.if ?? '')).toMatch(/always\(\)/);
+    const w = asObj(up?.with);
+    expect(String(w.name).replace(/\s+/g, '')).toBe(`evidence-regression-\${{inputs.target||'dev'}}-\${{github.run_id}}-${name}`);
+    expect(String(w.path)).toContain('test-results/');
+    expect(Number(w['retention-days'])).toBe(90);
+    expect(regStepIndex(name, /regression:summary/)).toBeLessThan(regStepIndex(name, /actions\/upload-artifact@v4/));
+  });
+
+  // ---- notify -------------------------------------------------------------------------------------------
+  it('AC-33 notify runs only when a scheduled run failed, after every other job', () => {
+    const j = regJob('notify');
+    const cond = String(j.if ?? '');
+    expect(cond).toMatch(/failure\(\)/);
+    expect(cond).toMatch(/github\.event_name\s*==\s*'schedule'/);
+    const others = Object.keys(regJobs()).filter((n) => n !== 'notify').sort();
+    expect(needsOf(j).sort()).toEqual(others);
+  });
+
+  it('AC-33 notify opens or comments on the regression-failure issue, assigned to the owner, with the run link', () => {
+    const text = JSON.stringify(regJob('notify'));
+    expect(text).toMatch(/gh issue (list|create)/);
+    expect(text).toMatch(/gh issue create/);
+    expect(text).toMatch(/gh issue comment/);
+    expect(text).toMatch(/regression-failure/);
+    expect(text).toMatch(/--assignee[\s=]+\\?["']?\$\{\{\s*github\.repository_owner\s*\}\}|ASSIGNEE|OWNER/);
+    expect(text).toMatch(/github\.repository_owner/);
+    expect(text).toMatch(/github\.run_id/);
+    expect(text).toMatch(/GH_TOKEN/);
+  });
+});

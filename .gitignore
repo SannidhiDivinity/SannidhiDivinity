@@ -1,0 +1,27 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# env files (secrets) — only the example is committed
+.env*
+!.env.example
+
+# test output
+test-results/
+playwright-report/
+blob-report/
+e2e/.auth/
+coverage/
+
+# supabase local
+supabase/.temp/
+supabase/.branches/
+
+# misc
+.DS_Store
+*.log

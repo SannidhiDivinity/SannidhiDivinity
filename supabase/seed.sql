@@ -1,0 +1,2 @@
+-- Intentionally empty in 01-walking-skeleton.
+-- Test fixtures are created by the e2e harness through the Auth admin API, never as SQL seeds.

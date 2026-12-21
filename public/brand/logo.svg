@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" width="280" height="64" role="img" aria-label="Sannidhi">
+  <title>Sannidhi</title>
+  <defs>
+    <!-- Negative-space gaps between petals: each petal is drawn white with a black outline, back to front. -->
+    <mask id="sannidhi-lotus-gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="#000000"/>
+      <g fill="#FFFFFF" stroke="#000000" stroke-width="2.4" stroke-linejoin="round">
+        <path transform="rotate(-66 32 50)" d="M32 50C23 43 23 31 32 23C41 31 41 43 32 50Z"/>
+        <path transform="rotate(66 32 50)" d="M32 50C23 43 23 31 32 23C41 31 41 43 32 50Z"/>
+        <path transform="rotate(-34 32 50)" d="M32 50C22 41 22 26 32 15C42 26 42 41 32 50Z"/>
+        <path transform="rotate(34 32 50)" d="M32 50C22 41 22 26 32 15C42 26 42 41 32 50Z"/>
+        <path d="M32 50C21 40 21 23 32 8C43 23 43 40 32 50Z"/>
+      </g>
+      <path fill="#FFFFFF" d="M11 52.5C19 61.5 45 61.5 53 52.5C44 57 20 57 11 52.5Z"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" fill="#E89404" mask="url(#sannidhi-lotus-gaps)"/>
+  <text x="74" y="46" fill="#800014" font-family="'Noto Serif', Georgia, 'Times New Roman', serif" font-weight="700" font-size="40">Sannidhi</text>
+</svg>

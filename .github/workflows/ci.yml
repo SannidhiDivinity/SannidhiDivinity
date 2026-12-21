@@ -1,0 +1,210 @@
+# PR CI (spec §6.5, AC-30/31/32). Every PR runs the full suite on ephemeral stacks built only from
+# supabase/migrations: no shared database, no repository secrets (zero-growth rule 1).
+# `ci-result` is the only required status check.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          list-files: shell
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!sdlc/**'
+              - '!**/*.md'
+      - name: List changed files
+        env:
+          CODE: ${{ steps.filter.outputs.code }}
+          CODE_FILES: ${{ steps.filter.outputs.code_files }}
+        run: |
+          {
+            echo "### What changed"
+            echo ""
+            echo "Code changed (suites run): ${CODE}"
+            echo ""
+            if [ -n "${CODE_FILES}" ]; then
+              for f in ${CODE_FILES}; do echo "- \`$f\`"; done
+            else
+              echo "Docs only (sdlc/** and **/*.md): suites skipped."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  quality:
+    name: quality
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Unit tests
+        run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/unit/junit.xml
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+          NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      - run: npm run check:bundle
+      - name: Summary
+        if: always()
+        run: npm run regression:summary -- --job quality
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-ci-${{ github.run_id }}-quality
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 90
+          if-no-files-found: warn
+
+  db:
+    name: db
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Start Postgres (applies supabase/migrations)
+        run: supabase db start
+      - name: pgTAP
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p test-results/db
+          supabase test db | tee test-results/db/pgtap.tap
+      - name: Database types match the migrations
+        run: bash scripts/check-db-types.sh
+      - name: Summary
+        if: always()
+        run: npm run regression:summary -- --job db
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-ci-${{ github.run_id }}-db
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 90
+          if-no-files-found: warn
+
+  e2e:
+    name: e2e
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      E2E_TARGET: local
+      E2E_OTP_SOURCE: mailpit
+      OTP_RESEND_SECONDS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Start local Supabase (auth, rest, kong, mail)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime,storage-api
+      - name: Export local stack env (local demo keys, not secrets)
+        run: |
+          supabase status -o env > /tmp/supabase.env
+          get() { for k in "$@"; do v=$(grep -E "^$k=" /tmp/supabase.env | head -n1 | cut -d= -f2- | tr -d '"'); if [ -n "$v" ]; then echo "$v"; return; fi; done; }
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$(get API_URL)"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$(get ANON_KEY PUBLISHABLE_KEY)"
+            echo "SUPABASE_URL=$(get API_URL)"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$(get SERVICE_ROLE_KEY SECRET_KEY)"
+            echo "MAILPIT_URL=$(get MAILPIT_URL INBUCKET_URL)"
+          } >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: e2e
+        run: npm run test:e2e -- --pass-with-no-tests
+      - name: Summary
+        if: always()
+        run: npm run regression:summary -- --job e2e
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-ci-${{ github.run_id }}-e2e
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 90
+          if-no-files-found: warn
+
+  ci-result:
+    name: ci-result
+    if: always()
+    needs: [changes, quality, db, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          echo "code changed: ${CODE}; job results: ${RESULTS}"
+          for r in ${RESULTS}; do
+            if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
+              echo "::error::a required job ended with: $r"
+              exit 1
+            fi
+          done
+          echo "ci-result: ok"
