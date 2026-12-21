@@ -24,8 +24,8 @@ const arrowClass =
   'absolute top-1/2 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-maroon-700 ring-1 ring-line-strong hover:bg-white';
 
 /**
- * Product gallery (Part B §2/§5, A11Y-10): a focusable carousel group with the main image, Previous/Next buttons,
- * thumbnails ("Show image n of N", aria-pressed) and a polite "Image n of N" announcement. Left/Right arrows on
+ * Product gallery (Part B §2/§5, A11Y-10): a focusable carousel group holding the main image, Previous/Next buttons and
+ * the thumbnails ("Show image n of N", aria-pressed) and a polite "Image n of N" announcement. Left/Right arrows on
  * the focused group change the image. No images → a placeholder with text; one image → no controls.
  */
 export function Gallery({ images }: { images: ImageDto[] }) {
@@ -61,15 +61,15 @@ export function Gallery({ images }: { images: ImageDto[] }) {
   const current = images[index];
 
   return (
-    <div className="flex flex-col gap-3 lg:flex-row-reverse lg:items-start">
-      <div
-        role="group"
-        aria-roledescription="carousel"
-        aria-label={p.galleryLabel}
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        className="relative aspect-square w-full overflow-hidden rounded-card bg-white ring-1 ring-line-soft lg:flex-1"
-      >
+    <div
+      role="group"
+      aria-roledescription="carousel"
+      aria-label={p.galleryLabel}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      className="flex flex-col gap-3 rounded-card lg:flex-row-reverse lg:items-start"
+    >
+      <div className="relative aspect-square w-full overflow-hidden rounded-card bg-white ring-1 ring-line-soft lg:flex-1">
         {failed[index] ? (
           <Fallback withText />
         ) : (

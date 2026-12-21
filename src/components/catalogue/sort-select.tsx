@@ -1,10 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
 import { defaultSort, toShopHref } from '@/lib/catalogue/search-params';
 import { messages } from '@/lib/i18n/messages/en';
 import type { CatalogueSort, ListProductsQuery } from '@/lib/validation/catalogue';
+import { useListingNavigate } from './listing-busy';
 
 const s = messages.catalogue.sort;
 const BASE_SORTS: CatalogueSort[] = ['popular', 'price_asc', 'price_desc', 'newest'];
@@ -14,7 +14,7 @@ const BASE_SORTS: CatalogueSort[] = ['popular', 'price_asc', 'price_desc', 'newe
  * without JavaScript the <noscript> "Sort" button submits the surrounding GET form.
  */
 export function SortSelect({ state }: { state: Partial<ListProductsQuery> }) {
-  const router = useRouter();
+  const navigate = useListingNavigate();
   const id = useId();
   const sorts: CatalogueSort[] = state.q ? ['relevance', ...BASE_SORTS] : BASE_SORTS;
   const value = state.sort ?? defaultSort(state.q);
@@ -33,7 +33,7 @@ export function SortSelect({ state }: { state: Partial<ListProductsQuery> }) {
       {state.minPricePaise !== undefined ? <input type="hidden" name="min" value={Math.floor(state.minPricePaise / 100)} /> : null}
       {state.maxPricePaise !== undefined ? <input type="hidden" name="max" value={Math.floor(state.maxPricePaise / 100)} /> : null}
       {state.inStock ? <input type="hidden" name="in_stock" value="1" /> : null}
-      <label htmlFor={id} className="shrink-0 text-small font-semibold text-ink-900">
+      <label htmlFor={id} className="inline-flex min-h-11 shrink-0 items-center text-small font-semibold text-ink-900">
         {s.label}
       </label>
       <select
@@ -44,7 +44,7 @@ export function SortSelect({ state }: { state: Partial<ListProductsQuery> }) {
           const sort = e.target.value as CatalogueSort;
           e.currentTarget.focus(); // A11Y-6: focus stays on the control that changed
           setShown(sort);
-          router.push(toShopHref(state, { sort }), { scroll: false });
+          navigate(toShopHref(state, { sort }), { scroll: false });
         }}
         className="min-h-12 w-full min-w-0 rounded-control border border-line-strong bg-white px-3 text-body text-ink-900 lg:min-h-11 lg:w-auto"
       >

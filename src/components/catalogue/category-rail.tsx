@@ -10,12 +10,13 @@ import { CategoryTile } from './category-tile';
 const r = messages.catalogue.rail;
 
 const arrowClass =
-  'absolute top-10 z-10 hidden size-11 -translate-y-1/2 items-center justify-center rounded-full bg-white text-maroon-700 shadow-sm ring-1 ring-line-strong hover:bg-ivory-100 lg:inline-flex lg:top-12';
+  'absolute top-10 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-white text-maroon-700 shadow-sm ring-1 ring-line-strong hover:bg-ivory-100 lg:top-12';
 
 /**
  * Horizontally scrolling category tiles (Part B §2, ui-reference pattern 8). The list scrolls inside its own
- * container (never the page). Previous/Next buttons (≥ 1024 px) appear only when there is more to scroll that way;
- * scrolling is instant under reduced motion.
+ * container (never the page). Previous/Next buttons (every width, 44 px targets) appear only when there is more to
+ * scroll that way; scrolling is instant under reduced motion. The scroll padding matches the list padding, so snapping
+ * leaves the rail at its start on load.
  */
 export function CategoryRail({ categories }: { categories: CategoryDto[] }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -53,7 +54,7 @@ export function CategoryRail({ categories }: { categories: CategoryDto[] }) {
 
   return (
     <div className="relative">
-      <div ref={scroller} onScroll={measure} className="snap-x overflow-x-auto overscroll-x-contain pb-2 [scrollbar-width:thin]">
+      <div ref={scroller} onScroll={measure} className="snap-x scroll-px-1 overflow-x-auto overscroll-x-contain pb-2 [scrollbar-width:thin]">
         <ul className="flex w-max gap-3 px-1 lg:gap-5">
           {categories.map((c) => (
             <li key={c.id} className="snap-start">
@@ -63,12 +64,12 @@ export function CategoryRail({ categories }: { categories: CategoryDto[] }) {
         </ul>
       </div>
       {canPrev ? (
-        <button type="button" aria-label={r.previous} onClick={() => scrollByView(-1)} className={cn(arrowClass, '-left-3')}>
+        <button type="button" aria-label={r.previous} onClick={() => scrollByView(-1)} className={cn(arrowClass, 'left-1 lg:-left-3')}>
           <ChevronLeftIcon />
         </button>
       ) : null}
       {canNext ? (
-        <button type="button" aria-label={r.next} onClick={() => scrollByView(1)} className={cn(arrowClass, '-right-3')}>
+        <button type="button" aria-label={r.next} onClick={() => scrollByView(1)} className={cn(arrowClass, 'right-1 lg:-right-3')}>
           <ChevronRightIcon />
         </button>
       ) : null}

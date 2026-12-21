@@ -1,6 +1,7 @@
 # Regression (spec §6.6, AC-33, C8, C9, zero-growth rules 1-4).
 # Nightly against dev (02:00 IST) and on demand against dev, staging or prod.
 # - quality + db: unit and pgTAP on an ephemeral stack built only from supabase/migrations (no secrets).
+# - perf: catalogue speed gate (02 AC-31) on an ephemeral stack with the volume seed (no secrets, never prod).
 # - e2e-hosted, migration-drift, hosted-checks: dev and staging only; secrets come from the GitHub Environment.
 #   Hosted e2e never runs data-writing tests (@writes), mail-catcher tests (@local-mail) or @local-only tests.
 # - smoke: prod only, @smoke tests only, no service-role secret.
@@ -91,6 +92,71 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: evidence-regression-${{ inputs.target || 'dev' }}-${{ github.run_id }}-db
+          path: |
+            test-results/
+          retention-days: 90
+          if-no-files-found: warn
+
+  perf:
+    name: perf
+    if: (inputs.target || 'dev') != 'prod'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      PERF_BASE_URL: http://127.0.0.1:3000
+    steps:
+      # Catalogue speed gate (02 AC-30, AC-31) on an ephemeral stack: no environment, no secrets. The perf suite
+      # loads and times the volume seed itself; nothing here touches a hosted database.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Start local Supabase (db, rest, kong, auth)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime,storage-api
+      - name: Export local stack env (local demo keys, not secrets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase status -o env > /tmp/supabase.env
+          get() { for k in "$@"; do v=$(grep -E "^$k=" /tmp/supabase.env | head -n1 | cut -d= -f2- | tr -d '"'); if [ -n "$v" ]; then echo "$v"; return; fi; done; }
+          {
+            echo "DB_URL=$(get DB_URL)"
+            echo "NEXT_PUBLIC_SUPABASE_URL=$(get API_URL)"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$(get ANON_KEY PUBLISHABLE_KEY)"
+          } >> "$GITHUB_ENV"
+      - run: npm run build
+      - name: Start the app (next start, background) and wait for it
+        shell: bash
+        run: |
+          mkdir -p test-results/perf
+          nohup npm run start -- -H 127.0.0.1 -p 3000 > test-results/perf/next-start.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS -o /dev/null "${PERF_BASE_URL}/api/v1/health"; then echo "app up after ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::next start did not answer within 60 s"
+          tail -n 50 test-results/perf/next-start.log
+          exit 1
+      - name: Catalogue speed gate (npm run test:perf)
+        run: npm run test:perf
+      - name: Query plans (scripts/perf-catalogue.ts, informational)
+        if: always()
+        run: npx tsx scripts/perf-catalogue.ts
+      - name: Summary
+        if: always()
+        run: npm run regression:summary -- --job perf
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-regression-${{ inputs.target || 'dev' }}-${{ github.run_id }}-perf
           path: |
             test-results/
           retention-days: 90
@@ -251,8 +317,76 @@ jobs:
           p95=$(sort -n test-results/hosted-checks/health-ms.txt | awk '{ a[NR] = $1 } END { i = int(NR * 0.95 + 0.999999); if (i > NR) i = NR; print a[i] }')
           echo "health p95 over 20 calls: ${p95} ms (limit 800 ms)" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$p95" -gt 800 ]; then echo "::error::/api/v1/health p95 ${p95} ms > 800 ms"; exit 1; fi
-      - name: Catalogue query speed (placeholder)
-        run: echo "catalogue query speed check is n/a until 02 (catalogue-inventory)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Catalogue API latency (20 calls, p95 <= 800 ms)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-results/hosted-checks
+          : > test-results/hosted-checks/catalogue-ms.txt
+          for i in $(seq 1 20); do
+            out=$(curl -sS -o /dev/null -w '%{http_code} %{time_total}' \
+              -H "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}" \
+              "${BASE_URL%/}/api/v1/catalogue/products")
+            code=${out%% *}
+            ms=$(awk -v t="${out##* }" 'BEGIN { printf "%d", t * 1000 }')
+            if [ "$code" != "200" ]; then echo "::error::/api/v1/catalogue/products call $i returned HTTP $code"; exit 1; fi
+            echo "$ms" >> test-results/hosted-checks/catalogue-ms.txt
+          done
+          p95=$(sort -n test-results/hosted-checks/catalogue-ms.txt | awk '{ a[NR] = $1 } END { i = int(NR * 0.95 + 0.999999); if (i > NR) i = NR; print a[i] }')
+          echo "catalogue products p95 over 20 calls: ${p95} ms (limit 800 ms)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$p95" -gt 800 ]; then echo "::error::/api/v1/catalogue/products p95 ${p95} ms > 800 ms"; exit 1; fi
+      # The only step that holds the service-role key: read-only GETs of the ledger reconciliation function
+      # (stable SQL, no writes) and the product-images bucket metadata. Never on prod; the key is never printed.
+      - name: Stock ledger drift and product-images bucket (read-only, service key on this step only)
+        shell: bash
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SANNIDHI_PROD_REF: ${{ vars.SANNIDHI_PROD_REF }}
+        run: |
+          set -euo pipefail
+          mkdir -p test-results/hosted-checks
+          # Prod refusal: the job never runs for target prod and the prod environment holds no service key; this
+          # check adds a third guard once the prod project exists (variable SANNIDHI_PROD_REF).
+          if [ -n "${SANNIDHI_PROD_REF}" ]; then
+            url_lc=$(printf '%s' "${SUPABASE_URL}" | tr '[:upper:]' '[:lower:]')
+            ref_lc=$(printf '%s' "${SANNIDHI_PROD_REF}" | tr '[:upper:]' '[:lower:]')
+            case "$url_lc" in *"$ref_lc"*) echo "::error::SUPABASE_URL is the prod project; refusing"; exit 1;; esac
+          else
+            echo "::warning::variable SANNIDHI_PROD_REF is not set in this environment (no prod project yet?); prod-ref check skipped"
+          fi
+          if [ -z "${SUPABASE_SERVICE_ROLE_KEY}" ]; then echo "::error::SUPABASE_SERVICE_ROLE_KEY is not set in this environment"; exit 1; fi
+          auth=()
+          case "${SUPABASE_SERVICE_ROLE_KEY}" in *.*.*) auth=(-H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}");; esac
+          fail=0
+          # AC-33 ledger drift: inventory_levels must equal the sum of stock_movements (0 rows).
+          code=$(curl -sS -o test-results/hosted-checks/stock-ledger-drift.json -w '%{http_code}' \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "${auth[@]}" -H "Accept: application/json" \
+            "${SUPABASE_URL%/}/rest/v1/rpc/stock_ledger_drift")
+          if [ "$code" != "200" ]; then
+            echo "::error::stock_ledger_drift returned HTTP $code"; fail=1
+          elif ! jq -e 'type == "array" and length == 0' test-results/hosted-checks/stock-ledger-drift.json > /dev/null; then
+            echo "::error::stock ledger drift: $(jq -c 'length' test-results/hosted-checks/stock-ledger-drift.json) variant(s) differ from the ledger"; fail=1
+          else
+            echo "stock ledger drift: 0 rows" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          # AC-28 bucket product-images exists, is public, 5 MB limit, image types only.
+          code=$(curl -sS -o test-results/hosted-checks/bucket-product-images.json -w '%{http_code}' \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "${auth[@]}" \
+            "${SUPABASE_URL%/}/storage/v1/bucket/product-images")
+          if [ "$code" != "200" ]; then
+            echo "::error::bucket product-images not found (HTTP $code)"; fail=1
+          elif ! jq -e '.public == true' test-results/hosted-checks/bucket-product-images.json > /dev/null; then
+            echo "::error::bucket product-images is not public"; fail=1
+          else
+            limit=$(jq -r '.file_size_limit // "unset"' test-results/hosted-checks/bucket-product-images.json)
+            types=$(jq -r '(.allowed_mime_types // []) | join(",")' test-results/hosted-checks/bucket-product-images.json)
+            echo "bucket product-images: public, file_size_limit=${limit}, allowed_mime_types=${types}" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$limit" != "5242880" ]; then echo "::error::product-images file_size_limit is ${limit}, expected 5242880"; fail=1; fi
+            for t in image/jpeg image/png image/webp image/avif; do
+              case ",${types}," in *",${t},"*) ;; *) echo "::error::product-images does not allow ${t}"; fail=1;; esac
+            done
+          fi
+          exit $fail
       - name: Summary
         if: always()
         run: npm run regression:summary -- --job hosted-checks
@@ -316,7 +450,7 @@ jobs:
   notify:
     name: notify
     if: failure() && github.event_name == 'schedule'
-    needs: [quality, db, e2e-hosted, migration-drift, hosted-checks, smoke]
+    needs: [quality, db, perf, e2e-hosted, migration-drift, hosted-checks, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

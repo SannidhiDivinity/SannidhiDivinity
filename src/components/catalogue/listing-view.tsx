@@ -12,6 +12,7 @@ import { Breadcrumbs, type Crumb } from './breadcrumbs';
 import { CategoryRail } from './category-rail';
 import { FilterDrawer } from './filter-drawer';
 import { FilterPanel } from './filter-panel';
+import { ListingNavProvider, ListingResults } from './listing-busy';
 import { Pagination } from './pagination';
 import { ProductGrid } from './product-grid';
 import { SectionTitle } from './section-title';
@@ -115,96 +116,106 @@ export function ListingView({ state, category, parent, items, meta, topCategorie
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-4 px-4 py-4 sm:px-6 lg:py-6">
       <Breadcrumbs items={crumbs} />
+      <ListingNavProvider>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="font-serif text-h1 font-bold text-maroon-700 lg:text-h1-lg">{title}</h1>
-          {pastLast ? null : (
-            <p role="status" className="text-small text-ink-600">
-              {c.productCount(meta.total)}
-            </p>
-          )}
-        </div>
-        <div className="grid grid-cols-2 items-center gap-3 lg:flex">
-          <div className="lg:hidden">
-            <FilterDrawer activeCount={activeFilterCount(state)} total={meta.total}>
-              <FilterPanel state={state} facets={panelFacets} />
-            </FilterDrawer>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="font-serif text-h1 font-bold text-maroon-700 lg:text-h1-lg">{title}</h1>
+            {pastLast ? null : (
+              <p role="status" className="text-small text-ink-600">
+                {c.productCount(meta.total)}
+              </p>
+            )}
           </div>
-          <SortSelect state={state} />
+          <div className="grid grid-cols-2 items-center gap-3 lg:flex">
+            <div className="lg:hidden">
+              <FilterDrawer activeCount={activeFilterCount(state)} total={meta.total}>
+                <FilterPanel state={state} facets={panelFacets} />
+              </FilterDrawer>
+            </div>
+            <SortSelect state={state} />
+          </div>
         </div>
-      </div>
 
-      {tooShort ? (
-        <p className="flex items-center gap-2 text-small text-ink-900">
-          <AlertIcon width={18} height={18} className="shrink-0 text-warning" />
-          <span>{c.search.tooShort}</span>
-        </p>
-      ) : null}
-
-      {children.length > 0 ? (
-        <ul aria-label={c.listing.subcategories} className="flex flex-wrap gap-2">
-          {children.map((child) => (
-            <li key={child.slug}>
-              <Link
-                href={toShopHref(state, { category: child.slug })}
-                className="inline-flex min-h-11 items-center rounded-full border border-line-strong bg-white px-4 text-small font-semibold text-ink-900 hover:border-maroon-700 hover:text-maroon-700"
-              >
-                {child.name}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="grid gap-6 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
-        <div className="hidden lg:block">
-          <Card className="sticky top-4 flex flex-col gap-4 bg-white ring-1 ring-line-soft sm:p-4">
+        {/* A11Y-18: without JavaScript the drawer cannot open, so phones get the same GET filter form inline. */}
+        <noscript>
+          <Card className="flex flex-col gap-4 bg-white ring-1 ring-line-soft sm:p-4 lg:hidden">
             <h2 className="font-serif text-h3 font-bold text-maroon-700">{c.filters.title}</h2>
-            <FilterPanel state={state} facets={panelFacets} applyOnChange />
+            <FilterPanel state={state} facets={panelFacets} />
           </Card>
-        </div>
+        </noscript>
 
-        <div className="flex min-w-0 flex-col gap-4">
-          <ActiveFilterChips state={state} categoryName={category?.name} />
+        {tooShort ? (
+          <p className="flex items-center gap-2 text-small text-ink-900">
+            <AlertIcon width={18} height={18} className="shrink-0 text-warning" />
+            <span>{c.search.tooShort}</span>
+          </p>
+        ) : null}
 
-          {pastLast ? (
-            <Card className="py-10">
-              <EmptyState
-                icon={<DeepamIcon width={32} height={32} />}
-                title={c.listing.pastLastTitle}
-                action={
-                  <Link href={toShopHref(state, { page: 1 })} className={cn(buttonBase, buttonVariants.primary)}>
-                    {c.listing.firstPage}
-                  </Link>
-                }
-              />
+        {children.length > 0 ? (
+          <ul aria-label={c.listing.subcategories} className="flex flex-wrap gap-2">
+            {children.map((child) => (
+              <li key={child.slug}>
+                <Link
+                  href={toShopHref(state, { category: child.slug })}
+                  className="inline-flex min-h-11 items-center rounded-full border border-line-strong bg-white px-4 text-small font-semibold text-ink-900 hover:border-maroon-700 hover:text-maroon-700"
+                >
+                  {child.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <div className="grid gap-6 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+          <div className="hidden lg:block">
+            <Card className="sticky top-4 flex flex-col gap-4 bg-white ring-1 ring-line-soft sm:p-4">
+              <h2 className="font-serif text-h3 font-bold text-maroon-700">{c.filters.title}</h2>
+              <FilterPanel state={state} facets={panelFacets} applyOnChange />
             </Card>
-          ) : noMatch ? (
-            <Card className="py-10">
-              <EmptyState
-                icon={<DeepamIcon width={32} height={32} />}
-                title={c.listing.noMatchTitle}
-                text={c.listing.noMatchText}
-                action={
-                  <Link
-                    href={toShopHref({ category: state.category, q: state.q, sort: state.sort }, { page: 1 })}
-                    className={cn(buttonBase, buttonVariants.primary)}
-                  >
-                    {c.filters.clearAllFilters}
-                  </Link>
-                }
-              />
-            </Card>
-          ) : (
-            <>
-              <p className="text-small text-ink-600">{c.pagination.showing(from, to, meta.total)}</p>
-              <ProductGrid products={items} query={q} />
-              <Pagination state={state} totalPages={meta.totalPages} />
-            </>
-          )}
+          </div>
+
+          <ListingResults className="min-w-0">
+            <ActiveFilterChips state={state} categoryName={category?.name} />
+
+            {pastLast ? (
+              <Card className="py-10">
+                <EmptyState
+                  icon={<DeepamIcon width={32} height={32} />}
+                  title={c.listing.pastLastTitle}
+                  action={
+                    <Link href={toShopHref(state, { page: 1 })} className={cn(buttonBase, buttonVariants.primary)}>
+                      {c.listing.firstPage}
+                    </Link>
+                  }
+                />
+              </Card>
+            ) : noMatch ? (
+              <Card className="py-10">
+                <EmptyState
+                  icon={<DeepamIcon width={32} height={32} />}
+                  title={c.listing.noMatchTitle}
+                  text={c.listing.noMatchText}
+                  action={
+                    <Link
+                      href={toShopHref({ category: state.category, q: state.q, sort: state.sort }, { page: 1 })}
+                      className={cn(buttonBase, buttonVariants.primary)}
+                    >
+                      {c.filters.clearAllFilters}
+                    </Link>
+                  }
+                />
+              </Card>
+            ) : (
+              <>
+                <p className="text-small text-ink-600">{c.pagination.showing(from, to, meta.total)}</p>
+                <ProductGrid products={items} query={q} />
+                <Pagination state={state} totalPages={meta.totalPages} />
+              </>
+            )}
+          </ListingResults>
         </div>
-      </div>
+      </ListingNavProvider>
     </div>
   );
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { AlertIcon } from '@/components/ui/icons';
@@ -9,6 +8,7 @@ import { toShopHref } from '@/lib/catalogue/search-params';
 import { messages } from '@/lib/i18n/messages/en';
 import type { FacetCategory, ListMeta, ListProductsQuery } from '@/lib/validation/catalogue';
 import { cn } from '@/lib/cn';
+import { useListingNavigate } from './listing-busy';
 
 const f = messages.catalogue.filters;
 
@@ -90,7 +90,7 @@ const inputClass =
  * form is checked first (whole rupees, min ≤ max) and then navigates on the client.
  */
 export function FilterPanel({ state, facets, applyOnChange = false }: FilterPanelProps) {
-  const router = useRouter();
+  const navigate = useListingNavigate();
   const ids = useId();
   const errorId = `${ids}-price-error`;
   const sig = `${state.category ?? ''}|${state.minPricePaise ?? ''}|${state.maxPricePaise ?? ''}|${state.inStock ? 1 : 0}`;
@@ -124,7 +124,7 @@ export function FilterPanel({ state, facets, applyOnChange = false }: FilterPane
       first?.focus();
       return;
     }
-    router.push(
+    navigate(
       toShopHref(base, {
         minPricePaise: minText === '' ? undefined : Number(minText) * 100,
         maxPricePaise: maxText === '' ? undefined : Number(maxText) * 100,
@@ -136,7 +136,7 @@ export function FilterPanel({ state, facets, applyOnChange = false }: FilterPane
 
   function onStockChange(checked: boolean) {
     setInStock(checked);
-    if (applyOnChange) router.push(toShopHref(state, { inStock: checked || undefined }), { scroll: false });
+    if (applyOnChange) navigate(toShopHref(state, { inStock: checked || undefined }), { scroll: false });
   }
 
   return (
