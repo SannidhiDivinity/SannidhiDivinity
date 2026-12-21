@@ -116,3 +116,17 @@ describe('supabase/seed.sql', () => {
     expect(sql).toBe('');
   });
 });
+
+// 02 step 6 — local Storage on (spec §7: needed to try real uploads in 03; fixtures stay static SVGs).
+// CI keeps storage-api excluded in the e2e job (`-x ...,storage-api`), so nothing in CI uploads.
+describe('supabase/config.toml 02 storage', () => {
+  it('AC-28 [storage] is enabled for the local stack', () => {
+    expect(at('storage.enabled')).toBe(true);
+  });
+
+  it('AC-28 the CI e2e stack still excludes storage-api (fixture images are committed files)', () => {
+    const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    const start = /supabase start[^\n]*/.exec(ci)?.[0] ?? '';
+    expect(start).toMatch(/(-x|--exclude)[\s=][\w,-]*storage-api/);
+  });
+});

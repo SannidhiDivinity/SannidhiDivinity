@@ -531,3 +531,63 @@ describe('regression.yml (spec §6.6, AC-33, C8, C9)', () => {
     expect(text).toMatch(/GH_TOKEN/);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// 02 step 1 — ci.yml `db` job runs pgTAP + DBM on the seeded ephemeral stack; path-filtered `perf` job
+// (plan 02 step 1, spec §7, AC-29, AC-31). Step 16 adds the perf job body (volume seed, next start,
+// test:perf, evidence); here only its wiring.
+// Contract (builder):
+//   db:   `supabase db start` → load supabase/seed.sql with psql (`psql ... -f supabase/seed.sql`, DB URL
+//         taken from the job env, e.g. `supabase status -o env` → $GITHUB_ENV, never a credentialed URL
+//         literal in the file) → `npm run test:db | tee test-results/db/pgtap.tap` with pipefail.
+//   changes: a second output `perf` from the same paths filter, true when the diff touches
+//         supabase/**, src/server/services/catalogue*, src/app/(store)/** or src/app/api/v1/catalogue/**.
+//   perf: needs changes, `if:` uses needs.changes.outputs.perf == 'true', no secrets; ci-result needs it.
+// ---------------------------------------------------------------------------------------------------------
+describe('ci.yml 02: db job with seed + DBM, perf job wiring (plan 02 step 1)', () => {
+  const PERF_PATHS = ['supabase/**', 'src/server/services/catalogue*', 'src/app/(store)/**', 'src/app/api/v1/catalogue/**'];
+
+  it('AC-29 db loads supabase/seed.sql with psql after `supabase db start` and before the tests', () => {
+    const start = indexOfStep('db', /supabase db start/);
+    const seed = indexOfStep('db', /psql\b[\s\S]*?(-f\s*|--file[=\s])supabase\/seed\.sql/);
+    const tests = indexOfStep('db', /npm run test:db/);
+    expect(start).toBeGreaterThan(-1);
+    expect(seed, 'psql -f supabase/seed.sql step').toBeGreaterThan(start);
+    expect(tests).toBeGreaterThan(seed);
+  });
+
+  it('AC-23 db runs `npm run test:db` (pgTAP + DBM), tee\'d to test-results/db/pgtap.tap with pipefail', () => {
+    const i = indexOfStep('db', /npm run test:db.*\|\s*tee\s+test-results\/db\/pgtap\.tap/);
+    expect(i).toBeGreaterThan(-1);
+    const s = steps('db')[i];
+    expect(/set -[a-z]*o pipefail/.test(String(s.run)) || s.shell === 'bash').toBe(true);
+    expect(String(s.run)).toMatch(/set -[a-z]*o pipefail/);
+  });
+
+  it('AC-23 the DBM suite gets DB_URL from the stack, never from a credentialed URL literal', () => {
+    const text = JSON.stringify(job('db'));
+    expect(text).toMatch(/DB_URL/);
+    const fromStatus = /supabase status (-o|--output)[\s=]env[\s\S]*GITHUB_ENV/.test(text);
+    const fromExpr = /"DB_URL":\s*"\$\{\{/.test(text);
+    expect(fromStatus || fromExpr, 'DB_URL exported from `supabase status -o env` or set from an expression').toBe(true);
+    expect(raw()).not.toMatch(/postgres(ql)?:\/\/[^\s/@'"]+:[^\s/@'"]+@/);
+  });
+
+  it('AC-31 changes exposes a `perf` output filtered on the catalogue paths', () => {
+    const c = job('changes');
+    expect(String(asObj(c.outputs).perf ?? '')).toMatch(/\$\{\{\s*steps\.[\w-]+\.outputs\.perf\s*\}\}/);
+    const text = JSON.stringify(c);
+    for (const p of PERF_PATHS) expect(text, p).toContain(p);
+  });
+
+  it('AC-31 perf job needs changes, runs only when the perf filter matched, uses no secrets', () => {
+    const p = job('perf');
+    expect(needsOf(p)).toContain('changes');
+    expect(String(p.if ?? '')).toMatch(/needs\.changes\.outputs\.perf\s*==\s*'true'/);
+    expect(JSON.stringify(p)).not.toMatch(/secrets\./);
+  });
+
+  it('AC-31 ci-result also needs perf (a red perf job fails the required check; skipped is fine)', () => {
+    expect(needsOf(job('ci-result'))).toContain('perf');
+  });
+});

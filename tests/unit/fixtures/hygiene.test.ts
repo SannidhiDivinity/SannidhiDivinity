@@ -166,3 +166,41 @@ describe('PLAN-1 toolchain scaffold (plan step 1)', () => {
     expect(env).not.toMatch(/sb_secret_[A-Za-z0-9]/);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// 02 step 1 — DB test toolchain (plan 02 "Files that change" → Toolchain; spec §7, C12).
+// Contract (builder): devDependencies pg 8.23.1 and @types/pg 8.23.1 (exact pins);
+//   test:db   = "supabase test db && vitest run -c vitest.db.config.ts"   (pgTAP, then DBM tests/db/**)
+//   test:perf = vitest run -c vitest.perf.config.ts                       (tests/perf/**)
+//   seed:volume = tsx scripts/seed-volume.ts · seed:catalogue = tsx scripts/seed-catalogue.ts
+// ---------------------------------------------------------------------------------------------------------
+describe('PLAN-02-1 DB test toolchain', () => {
+  type Pkg = { scripts?: Record<string, string>; devDependencies?: Record<string, string>; dependencies?: Record<string, string> };
+  const pkg = (): Pkg => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as Pkg;
+
+  it('PLAN-02-1 pg and @types/pg are exact-pinned devDependencies at 8.23.1', () => {
+    const p = pkg();
+    expect(p.devDependencies?.pg).toBe('8.23.1');
+    expect(p.devDependencies?.['@types/pg']).toBe('8.23.1');
+    expect(p.dependencies?.pg, 'pg is test-only, never an app dependency').toBeUndefined();
+  });
+
+  it('PLAN-02-1 test:db runs pgTAP, then the DBM suite with vitest.db.config.ts', () => {
+    expect(pkg().scripts?.['test:db']).toBe('supabase test db && vitest run -c vitest.db.config.ts');
+  });
+
+  it('PLAN-02-1 test:perf runs the perf suite with vitest.perf.config.ts', () => {
+    expect(pkg().scripts?.['test:perf']).toMatch(/^vitest run -c vitest\.perf\.config\.ts\b/);
+  });
+
+  it('PLAN-02-1 seed:volume and seed:catalogue run their tsx scripts', () => {
+    const s = pkg().scripts ?? {};
+    expect(s['seed:volume']).toMatch(/^tsx scripts\/seed-volume\.ts\b/);
+    expect(s['seed:catalogue']).toMatch(/^tsx scripts\/seed-catalogue\.ts\b/);
+  });
+
+  it('PLAN-02-1 vitest.db.config.ts and vitest.perf.config.ts exist', () => {
+    expect(existsSync(join(ROOT, 'vitest.db.config.ts'))).toBe(true);
+    expect(existsSync(join(ROOT, 'vitest.perf.config.ts'))).toBe(true);
+  });
+});
