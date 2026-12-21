@@ -350,3 +350,12 @@ Done = six verification commands green in CI on the PR's last commit + `perf` jo
   - [Likely] Race closed both ways (READ COMMITTED, volatile plpgsql takes a fresh snapshot per query): B's FOR SHARE on P conflicts with A's NO KEY UPDATE on P (A: P under Q; B: child C under P), so whichever goes second waits and then sees the other's commit and raises CATEGORY_DEPTH. Not proven by a concurrency test here (18_ is static); a DBM race test would be tester-owned.
   - [Certain] Proxy still sets security headers on catalogue API responses.
 - Next: verifier — review fixes 1–3.
+
+#### tester · 01 AC-33 hosted-checks test update (approved by Raja 2026-12-21) · 2026-12-21
+- Read: CLAUDE.md, architecture.md, plan.md (builder review fixes 1-3), `tests/unit/ci/workflows.test.ts`, `.github/workflows/regression.yml` (hosted-checks).
+- Produced: `tests/unit/ci/workflows.test.ts` only. Test renamed "AC-33 hosted-checks: auth settings, health p95 ≤ 800 ms over 20 calls, catalogue checks": dropped the "n/a until 02" requirement (now asserted absent); added asserts for `/api/v1/catalogue/products` and `/rest/v1/rpc/stock_ledger_drift`; the no-service-key assertion now covers the whole job except the ledger-drift step (that step is covered by the separate "service-role key is set on the drift step only" test). Auth settings, health, 20 and 800 assertions unchanged. Change approved by Raja 2026-12-21 (decision card "Approve the test update").
+- Results: `npx vitest run tests/unit/ci/workflows.test.ts` 108/108; `npm run test` 64 files, 1488/1488.
+- State: done.
+- Assumptions / open issues:
+  - [Certain] No other test and no source touched.
+- Next: verifier — review fixes 1-3 plus this test update.

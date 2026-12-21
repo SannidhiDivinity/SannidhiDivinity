@@ -485,14 +485,23 @@ describe('regression.yml (spec §6.6, AC-33, C8, C9)', () => {
   });
 
   // ---- hosted checks ------------------------------------------------------------------------------------
-  it('AC-33 hosted-checks: auth settings, health p95 ≤ 800 ms over 20 calls, catalogue placeholder', () => {
-    const text = JSON.stringify(regJob('hosted-checks'));
+  // Updated in 02 (approved by Raja 2026-12-21): the "n/a until 02" placeholder became real catalogue checks
+  // (catalogue latency + stock ledger drift). The service key is allowed only on the ledger-drift step
+  // (asserted in detail by "the service-role key is set on the drift step only ..."); everywhere else in
+  // the job it stays forbidden.
+  it('AC-33 hosted-checks: auth settings, health p95 ≤ 800 ms over 20 calls, catalogue checks', () => {
+    const j = regJob('hosted-checks');
+    const text = JSON.stringify(j);
     expect(text).toMatch(/\/auth\/v1\/settings/);
     expect(text).toMatch(/\/api\/v1\/health/);
     expect(text).toMatch(/\b20\b/);
     expect(text).toMatch(/\b800\b/);
-    expect(text).toMatch(/n\/a until 02/);
-    expect(text).not.toMatch(SERVICE_ROLE);
+    expect(text).not.toMatch(/n\/a until 02/);
+    expect(text).toMatch(/\/api\/v1\/catalogue\/products/);
+    expect(text).toMatch(/\/rest\/v1\/rpc\/stock_ledger_drift/);
+    const steps = regSteps('hosted-checks');
+    const outsideDrift = { ...j, steps: steps.filter((s) => !/stock_ledger_drift/.test(JSON.stringify(s))) };
+    expect(JSON.stringify(outsideDrift)).not.toMatch(SERVICE_ROLE);
   });
 
   // ---- evidence -----------------------------------------------------------------------------------------
