@@ -128,7 +128,7 @@ select throws_ok($$ insert into public.product_images (product_id, storage_path,
   '23514', null, 'AC-16 alt_text of 201 characters is refused');
 select lives_ok($$ insert into public.product_images (product_id, storage_path, alt_text, width, height)
                    values ('a1000000-0000-4000-8000-000000000011',
-                           'products/0b0c8a52-2f7e-4a43-9d6b-6c2a9f1e0d11/front-view.webp', 'Front view', 1200, 1200) $$,
+                           'products/a1000000-0000-4000-8000-000000000011/front-view.webp', 'Front view', 1200, 1200) $$,
   'AC-16 a Storage path products/<uuid>/<name>.webp is accepted');
 select throws_ok($$ insert into public.product_images (product_id, storage_path, alt_text, width, height)
                     values ('a1000000-0000-4000-8000-000000000011', 'https://cdn.example.test/lamp.png', 'Remote', 800, 800) $$,

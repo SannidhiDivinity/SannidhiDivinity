@@ -115,15 +115,20 @@ describe('supabase/seed.sql', () => {
 });
 
 // 02 step 6 — local Storage on (spec §7: needed to try real uploads in 03; fixtures stay static SVGs).
-// CI keeps storage-api excluded in the e2e job (`-x ...,storage-api`), so nothing in CI uploads.
+// 03a [D4] (Raja approved this test change, 2026-12-22): CI's e2e stack now starts storage-api so upload e2e
+// uses real local Storage; imgproxy stays excluded. Mirrors workflows.test.ts 03a step 1(c).
 describe('supabase/config.toml 02 storage', () => {
   it('AC-28 [storage] is enabled for the local stack', () => {
     expect(at('storage.enabled')).toBe(true);
   });
 
-  it('AC-28 the CI e2e stack still excludes storage-api (fixture images are committed files)', () => {
+  it('AC-28 the CI e2e stack starts storage-api and keeps imgproxy excluded (03a D4)', () => {
     const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
-    const start = /supabase start[^\n]*/.exec(ci)?.[0] ?? '';
-    expect(start).toMatch(/(-x|--exclude)[\s=][\w,-]*storage-api/);
+    const e2eJob = /\n  e2e:\n[\s\S]*?(?=\n  [\w-]+:\n|$)/.exec(ci)?.[0] ?? '';
+    const start = /supabase start\b[^\n]*/.exec(e2eJob)?.[0] ?? '';
+    const excluded = (/(?:-x|--exclude)[\s=]+([\w,-]+)/.exec(start)?.[1] ?? '').split(',');
+    expect(start, 'supabase start in the e2e job').not.toBe('');
+    expect(excluded).not.toContain('storage-api');
+    expect(excluded).toContain('imgproxy');
   });
 });
