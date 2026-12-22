@@ -1,5 +1,5 @@
 # Architecture: Sannidhi
-Status: approved · Updated: 2026-12-20
+Status: approved · Updated: 2026-12-21
 
 ## Stack
 - Next.js (App Router) + TypeScript: one modular monolith; storefront, admin and /api/v1 share one domain services layer.
@@ -12,7 +12,7 @@ Status: approved · Updated: 2026-12-20
 Six groups, per the build plan: identity (profiles, staff_roles, addresses, audit_log), catalogue and inventory (categories → products → product_variants → inventory_levels, stock_movements, stock_reservations), poojas and kits (poojas → kits → kit_tiers → kit_tier_components → product_variants), orders and payments, priests and bookings. A kit never holds stock; it is a recipe of variants. Each feature adds only the tables it needs.
 
 ## Auth & permissions model
-Customers: Supabase Auth, one profiles row each. Staff: staff_roles(user_id, role), role ∈ store_admin, inventory_operator, fulfilment_operator, priest_coordinator, prohithar. Row Level Security on every table; staff checks go through a SECURITY DEFINER function has_role(role). Admin pages are server-checked; hiding a link is never the control.
+Customers: Supabase Auth, one profiles row each. Staff: staff_roles(user_id, role), role ∈ store_admin, inventory_operator, fulfilment_operator, priest_coordinator, prohithar. Row Level Security on every table; anon gets no table privileges on catalogue or stock tables (public reads go through SECURITY DEFINER read functions only); staff checks go through a SECURITY DEFINER function has_role(role). Admin pages are server-checked; hiding a link is never the control.
 
 ## Cross-cutting rules
 - Money as integer paise (bigint). Every table: id uuid, created_at, updated_at; admin-editable tables also is_active, updated_by.
@@ -54,4 +54,14 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-20 | Phone OTP deferred until an SMS provider (DLT) is chosen; email sign-in only | Raja | 01 |
 | 2026-12-20 | Nightly compares migrations on dev, never applies them | Dev changes need Raja OK | 01 |
 | 2026-12-20 | Zero-growth hosted test data (@writes only on ephemeral DBs) | Raja: dev DB must not grow | 01 |
+| 2026-12-21 | Internal `private` schema for helpers; public catalogue reads only via SECURITY DEFINER read functions that never expose stock counts | Security; principle 2 | 02 |
+| 2026-12-21 | Stock changes only via locked functions (reserve/release/receive) with an append-only ledger; direct updates blocked | No overselling | 02 |
+| 2026-12-21 | Catalogue rows are deactivated, never deleted; new rows start inactive | History and frozen prices | 02 |
+| 2026-12-21 | Catalogue edits store_admin only; inventory_operator edits stock only (03) | Raja | 02/03 |
+| 2026-12-21 | Product images in public Storage bucket `product-images`; test fixtures are committed SVGs | Zero growth, no Storage in CI | 02 |
+| 2026-12-21 | Catalogue speed gate (≤300 ms p95) runs on a throwaway DB with a 5k-variant seed; hosted nightly only records latency | Zero growth on dev | 02 |
+| 2026-12-21 | Public catalogue GETs CDN-cacheable 60 s; checkout always re-checks stock in Postgres | Speed without overselling | 02 |
+| 2026-12-21 | Search = Postgres pg_trgm + prefix; revisit above ~20k variants | Raja | 02 |
+| 2026-12-21 | Prices are tax-inclusive ("Inclusive of all taxes"); low-stock default 5 | Raja | 02 |
+| 2026-12-21 | Raw catalogue tables readable only by catalogue staff (store_admin, inventory_operator) and service_role; anon has no table grant, other signed-in users see 0 rows; public reads only via the definer read functions | Review finding: the anon key exposed low_stock_threshold and staff UUIDs through PostgREST; Raja approved the fix | 02 |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |

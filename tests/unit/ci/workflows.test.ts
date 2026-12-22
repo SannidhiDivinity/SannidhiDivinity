@@ -1,7 +1,7 @@
 // Step 5 — CI workflow `.github/workflows/ci.yml` (spec §6.5, AC-30/31/32, zero-growth rule 1).
 // The regression.yml part (AC-33, C8, C9, hosted grep-invert) is added to this file in step 17.
 // Static checks only: the real proof is the first PR run (AC-30 wall-clock, evidence artifacts).
-// Contract (builder): jobs exactly changes, quality, db, e2e, ci-result; suites gated on
+// Contract (builder): jobs exactly changes, quality, db, e2e, perf (02), ci-result; suites gated on
 // `needs.changes.outputs.code == 'true'`; no `secrets.` anywhere in ci.yml; every suite job ends with
 // `npm run regression:summary -- --job <job>` and an `actions/upload-artifact@v4` step, both `if: always()`.
 import { existsSync, readFileSync } from 'node:fs';
@@ -85,8 +85,9 @@ describe('ci.yml (spec §6.5)', () => {
     expect(raw()).not.toMatch(/permissions:\s*write-all/);
   });
 
-  it('AC-30 has exactly the jobs changes, quality, db, e2e, ci-result', () => {
-    expect(Object.keys(jobs()).sort()).toEqual(['changes', 'ci-result', 'db', 'e2e', 'quality']);
+  // 02 adds the path-filtered `perf` job (Raja approved this test change, 2026-12-21; 02 spec AC-31).
+  it('AC-30 has exactly the jobs changes, quality, db, e2e, perf, ci-result', () => {
+    expect(Object.keys(jobs()).sort()).toEqual(['changes', 'ci-result', 'db', 'e2e', 'perf', 'quality']);
   });
 
   it('AC-30 PR CI uses no repository secrets (ephemeral stacks only, zero-growth rule 1)', () => {
@@ -239,7 +240,8 @@ describe('ci.yml (spec §6.5)', () => {
   it('AC-32 ci-result always runs, needs every job and fails on failure or cancellation', () => {
     const j = job('ci-result');
     expect(String(j.if ?? '')).toMatch(/always\(\)/);
-    expect(needsOf(j).sort()).toEqual(['changes', 'db', 'e2e', 'quality']);
+    // 02 adds `perf` (Raja approved this test change, 2026-12-21; 02 spec AC-31).
+    expect(needsOf(j).sort()).toEqual(['changes', 'db', 'e2e', 'perf', 'quality']);
     const text = JSON.stringify(j);
     expect(text).toMatch(/failure/);
     expect(text).toMatch(/cancelled/);
@@ -483,14 +485,23 @@ describe('regression.yml (spec §6.6, AC-33, C8, C9)', () => {
   });
 
   // ---- hosted checks ------------------------------------------------------------------------------------
-  it('AC-33 hosted-checks: auth settings, health p95 ≤ 800 ms over 20 calls, catalogue placeholder', () => {
-    const text = JSON.stringify(regJob('hosted-checks'));
+  // Updated in 02 (approved by Raja 2026-12-21): the "n/a until 02" placeholder became real catalogue checks
+  // (catalogue latency + stock ledger drift). The service key is allowed only on the ledger-drift step
+  // (asserted in detail by "the service-role key is set on the drift step only ..."); everywhere else in
+  // the job it stays forbidden.
+  it('AC-33 hosted-checks: auth settings, health p95 ≤ 800 ms over 20 calls, catalogue checks', () => {
+    const j = regJob('hosted-checks');
+    const text = JSON.stringify(j);
     expect(text).toMatch(/\/auth\/v1\/settings/);
     expect(text).toMatch(/\/api\/v1\/health/);
     expect(text).toMatch(/\b20\b/);
     expect(text).toMatch(/\b800\b/);
-    expect(text).toMatch(/n\/a until 02/);
-    expect(text).not.toMatch(SERVICE_ROLE);
+    expect(text).not.toMatch(/n\/a until 02/);
+    expect(text).toMatch(/\/api\/v1\/catalogue\/products/);
+    expect(text).toMatch(/\/rest\/v1\/rpc\/stock_ledger_drift/);
+    const steps = regSteps('hosted-checks');
+    const outsideDrift = { ...j, steps: steps.filter((s) => !/stock_ledger_drift/.test(JSON.stringify(s))) };
+    expect(JSON.stringify(outsideDrift)).not.toMatch(SERVICE_ROLE);
   });
 
   // ---- evidence -----------------------------------------------------------------------------------------
@@ -529,5 +540,254 @@ describe('regression.yml (spec §6.6, AC-33, C8, C9)', () => {
     expect(text).toMatch(/github\.repository_owner/);
     expect(text).toMatch(/github\.run_id/);
     expect(text).toMatch(/GH_TOKEN/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// 02 step 1 — ci.yml `db` job runs pgTAP + DBM on the seeded ephemeral stack; path-filtered `perf` job
+// (plan 02 step 1, spec §7, AC-29, AC-31). Step 16 adds the perf job body (volume seed, next start,
+// test:perf, evidence); here only its wiring.
+// Contract (builder):
+//   db:   `supabase db start` → load supabase/seed.sql with psql (`psql ... -f supabase/seed.sql`, DB URL
+//         taken from the job env, e.g. `supabase status -o env` → $GITHUB_ENV, never a credentialed URL
+//         literal in the file) → `npm run test:db | tee test-results/db/pgtap.tap` with pipefail.
+//   changes: a second output `perf` from the same paths filter, true when the diff touches
+//         supabase/**, src/server/services/catalogue*, src/app/(store)/** or src/app/api/v1/catalogue/**.
+//   perf: needs changes, `if:` uses needs.changes.outputs.perf == 'true', no secrets; ci-result needs it.
+// ---------------------------------------------------------------------------------------------------------
+describe('ci.yml 02: db job with seed + DBM, perf job wiring (plan 02 step 1)', () => {
+  const PERF_PATHS = ['supabase/**', 'src/server/services/catalogue*', 'src/app/(store)/**', 'src/app/api/v1/catalogue/**'];
+
+  it('AC-29 db loads supabase/seed.sql with psql after `supabase db start` and before the tests', () => {
+    const start = indexOfStep('db', /supabase db start/);
+    const seed = indexOfStep('db', /psql\b[\s\S]*?(-f\s*|--file[=\s])supabase\/seed\.sql/);
+    const tests = indexOfStep('db', /npm run test:db/);
+    expect(start).toBeGreaterThan(-1);
+    expect(seed, 'psql -f supabase/seed.sql step').toBeGreaterThan(start);
+    expect(tests).toBeGreaterThan(seed);
+  });
+
+  it('AC-23 db runs `npm run test:db` (pgTAP + DBM), tee\'d to test-results/db/pgtap.tap with pipefail', () => {
+    const i = indexOfStep('db', /npm run test:db.*\|\s*tee\s+test-results\/db\/pgtap\.tap/);
+    expect(i).toBeGreaterThan(-1);
+    const s = steps('db')[i];
+    expect(/set -[a-z]*o pipefail/.test(String(s.run)) || s.shell === 'bash').toBe(true);
+    expect(String(s.run)).toMatch(/set -[a-z]*o pipefail/);
+  });
+
+  it('AC-23 the DBM suite gets DB_URL from the stack, never from a credentialed URL literal', () => {
+    const text = JSON.stringify(job('db'));
+    expect(text).toMatch(/DB_URL/);
+    const fromStatus = /supabase status (-o|--output)[\s=]env[\s\S]*GITHUB_ENV/.test(text);
+    const fromExpr = /"DB_URL":\s*"\$\{\{/.test(text);
+    expect(fromStatus || fromExpr, 'DB_URL exported from `supabase status -o env` or set from an expression').toBe(true);
+    expect(raw()).not.toMatch(/postgres(ql)?:\/\/[^\s/@'"]+:[^\s/@'"]+@/);
+  });
+
+  it('AC-31 changes exposes a `perf` output filtered on the catalogue paths', () => {
+    const c = job('changes');
+    expect(String(asObj(c.outputs).perf ?? '')).toMatch(/\$\{\{\s*steps\.[\w-]+\.outputs\.perf\s*\}\}/);
+    const text = JSON.stringify(c);
+    for (const p of PERF_PATHS) expect(text, p).toContain(p);
+  });
+
+  it('AC-31 perf job needs changes, runs only when the perf filter matched, uses no secrets', () => {
+    const p = job('perf');
+    expect(needsOf(p)).toContain('changes');
+    expect(String(p.if ?? '')).toMatch(/needs\.changes\.outputs\.perf\s*==\s*'true'/);
+    expect(JSON.stringify(p)).not.toMatch(/secrets\./);
+  });
+
+  it('AC-31 ci-result also needs perf (a red perf job fails the required check; skipped is fine)', () => {
+    expect(needsOf(job('ci-result'))).toContain('perf');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// 02 steps 16–17 — perf job body (ci.yml + regression.yml nightly; AC-30, AC-31), hosted-checks for the
+// catalogue (AC-33, AC-28 bucket), and keeping DB-writing suites off hosted jobs (zero-growth rule 1).
+// Contract (builder):
+//   perf (ci.yml and regression.yml): ephemeral local Supabase (`supabase start`, keeping db, rest/PostgREST,
+//     kong and auth; CLI pinned to package.json), env exported from `supabase status -o env` → $GITHUB_ENV (incl.
+//     DB_URL; no credentialed URL literal), `npm run build`, the app started in the background with
+//     `npm run start` / `next start` and waited for (curl/wait-on loop) BEFORE `npm run test:perf`.
+//     The volume seed is run and timed BY the perf suite (tests/perf/**), so no workflow step runs
+//     `seed:volume` / `seed-volume` itself. `scripts/perf-catalogue.ts` (explain analyze, informational) runs
+//     after test:perf. Ends with `npm run regression:summary -- --job perf` + upload-artifact@v4 of test-results/
+//     (90 days), both `if: always()`. No secrets, no environment, timeout ≤ 20 minutes; regression perf never on prod.
+//   hosted-checks (regression.yml):
+//     - the "n/a until 02" placeholder is replaced by real catalogue checks;
+//     - catalogue speed: 20 GETs of ${BASE_URL}/api/v1/catalogue/products (bypass header), every call HTTP 200,
+//       nearest-rank p95 written to the step summary, exit 1 when p95 > 800 ms;
+//     - bucket: a read-only request under ${SUPABASE_URL}/storage/v1/ that fails the job unless bucket
+//       `product-images` exists;
+//     - ledger drift: GET ${SUPABASE_URL}/rest/v1/rpc/stock_ledger_drift must return [] (0 rows), else exit 1.
+//       SUPABASE_SERVICE_ROLE_KEY is set in THAT step's env only (never job env, never another step), never
+//       echoed (no `set -x`, no echo of the key), and the step refuses (exit 1) when SUPABASE_URL contains
+//       vars.SANNIDHI_PROD_REF.
+//     - every request in the job is GET/HEAD: no -X POST/PUT/PATCH/DELETE, no -d/--data/-F/--upload-file.
+//   Hosted jobs (e2e-hosted, migration-drift, hosted-checks, smoke) never run pgTAP, DBM, perf or any seed;
+//   no workflow runs `seed:catalogue` (Raja runs it by hand, step 19).
+// ---------------------------------------------------------------------------------------------------------
+describe('02 steps 16–17: perf job body, hosted catalogue checks, DB suites off hosted jobs', () => {
+  type Find = (pattern: RegExp) => number;
+  const perfJobs: [string, () => Job, () => Step[], Find][] = [
+    ['ci.yml perf', () => job('perf'), () => steps('perf'), (p) => indexOfStep('perf', p)],
+    ['regression.yml perf', () => regJob('perf'), () => regSteps('perf'), (p) => regStepIndex('perf', p)],
+  ];
+
+  describe.each(perfJobs)('%s (AC-31)', (_label, getJob, getSteps, find) => {
+    it('AC-31 uses no secrets and no environment; timeout at most 20 minutes', () => {
+      const j = getJob();
+      expect(JSON.stringify(j)).not.toMatch(/secrets\./);
+      expect(j.environment).toBeUndefined();
+      expect(Number(j['timeout-minutes'])).toBeGreaterThan(0);
+      expect(Number(j['timeout-minutes'])).toBeLessThanOrEqual(20);
+    });
+
+    it('AC-31 starts an ephemeral local Supabase with the CLI pinned, keeping db, rest, kong and auth', () => {
+      const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> };
+      const cli = getSteps().find((s) => String(s.uses ?? '').startsWith('supabase/setup-cli@v1'));
+      expect(cli, 'setup-cli step').toBeDefined();
+      expect(String(asObj(cli?.with).version)).toBe(pkg.devDependencies.supabase);
+      const i = find(/supabase start\b/);
+      expect(i, 'supabase start').toBeGreaterThan(-1);
+      const cmd = String(getSteps()[i].run ?? '');
+      const excluded = (/(?:-x|--exclude)[\s=]+([\w,-]+)/.exec(cmd)?.[1] ?? '').split(',');
+      for (const keep of ['postgrest', 'kong', 'gotrue']) expect(excluded, keep).not.toContain(keep);
+    });
+
+    it('AC-31 exports the stack env (incl. DB_URL) from `supabase status -o env`, no credentialed URL literal', () => {
+      const text = JSON.stringify(getJob());
+      expect(text).toMatch(/supabase status (-o|--output)[\s=]env/);
+      expect(text).toMatch(/GITHUB_ENV/);
+      expect(text).toMatch(/DB_URL/);
+      expect(text).not.toMatch(/postgres(ql)?:\/\/[^\s/@'"\\]+:[^\s/@'"\\]+@/);
+    });
+
+    it('AC-31 builds, starts the app in the background and waits for it, then runs npm run test:perf', () => {
+      const start = find(/supabase start\b/);
+      const build = find(/npm run build/);
+      const app = find(/(npm run start|npx next start|next start)[^\n]*&|nohup[^\n]*(npm run start|next start)/);
+      const wait = find(/wait-on|curl[^\n]*(--retry|until|for )|until curl|for i in/);
+      const perf = find(/npm run test:perf/);
+      expect(build, 'build').toBeGreaterThan(start);
+      expect(app, 'app started in the background').toBeGreaterThan(build);
+      expect(perf, 'test:perf').toBeGreaterThan(app);
+      expect(wait, 'wait for the app').toBeGreaterThanOrEqual(app);
+      expect(wait).toBeLessThanOrEqual(perf);
+    });
+
+    it('AC-30 the volume seed is run and timed by the perf suite, not by a separate workflow step', () => {
+      for (const s of getSteps()) expect(String(s.run ?? ''), s.name ?? '').not.toMatch(/seed:volume|seed-volume|volume-seed\.sql/);
+    });
+
+    it('AC-31 explain analyze (scripts/perf-catalogue.ts) runs after test:perf', () => {
+      const explain = find(/perf-catalogue/);
+      expect(explain, 'perf-catalogue step').toBeGreaterThan(find(/npm run test:perf/));
+    });
+
+    it('AC-31 writes a perf summary and uploads test-results/ for 90 days, both if: always()', () => {
+      const s = getSteps();
+      const summary = s.find((x) => /npm run regression:summary -- --job\s+perf(\s|$)/.test(String(x.run ?? '')));
+      expect(summary, 'summary --job perf').toBeDefined();
+      expect(String(summary?.if ?? '')).toMatch(/always\(\)/);
+      const up = s.find((x) => String(x.uses ?? '').startsWith('actions/upload-artifact@v4'));
+      expect(up, 'upload-artifact').toBeDefined();
+      expect(String(up?.if ?? '')).toMatch(/always\(\)/);
+      expect(String(asObj(up?.with).path)).toContain('test-results/');
+      expect(Number(asObj(up?.with)['retention-days'])).toBe(90);
+      expect(find(/regression:summary/)).toBeLessThan(find(/actions\/upload-artifact@v4/));
+    });
+  });
+
+  it('AC-31 ci.yml perf evidence is named evidence-ci-<run id>-perf', () => {
+    const up = steps('perf').find((x) => String(x.uses ?? '').startsWith('actions/upload-artifact@v4'));
+    expect(String(asObj(up?.with).name).replace(/\s+/g, '')).toBe('evidence-ci-${{github.run_id}}-perf');
+  });
+
+  it('AC-31 regression.yml perf runs nightly (never on prod) with evidence-regression-<target>-<run id>-perf', () => {
+    const j = regJob('perf');
+    expect(notOnProd(String(j.if ?? '')), String(j.if)).toBe(true);
+    const up = regSteps('perf').find((x) => String(x.uses ?? '').startsWith('actions/upload-artifact@v4'));
+    expect(String(asObj(up?.with).name).replace(/\s+/g, '')).toBe(`evidence-regression-\${{inputs.target||'dev'}}-\${{github.run_id}}-perf`);
+  });
+
+  it('AC-31 the ci.yml perf placeholder is gone', () => {
+    expect(JSON.stringify(job('perf'))).not.toMatch(/placeholder|lands in 02 step 16/);
+  });
+
+  // ---- hosted-checks (AC-33) ----------------------------------------------------------------------------
+  const hc = () => regSteps('hosted-checks');
+  const hcStep = (p: RegExp): Step | undefined => hc().find((s) => p.test(stepText(s)));
+
+  it('AC-33 the "n/a until 02" catalogue placeholder is replaced by real checks', () => {
+    expect(JSON.stringify(regJob('hosted-checks'))).not.toMatch(/n\/a until 02/);
+  });
+
+  it('AC-33 catalogue speed: 20 GETs of /api/v1/catalogue/products, HTTP 200 each, p95 to the summary, fails > 800 ms', () => {
+    const s = hcStep(/\/api\/v1\/catalogue\/products/);
+    expect(s, 'catalogue speed step').toBeDefined();
+    const run = String(s?.run ?? '');
+    expect(run).toMatch(/BASE_URL/);
+    expect(run).toMatch(/seq 1 20|\b20\b/);
+    expect(run).toMatch(/x-vercel-protection-bypass/);
+    expect(run).toMatch(/!= "?200"?|-ne 200|http_code/);
+    expect(run).toMatch(/0\.95/);
+    expect(run).toMatch(/-gt 800|> 800/);
+    expect(run).toMatch(/GITHUB_STEP_SUMMARY/);
+    expect(run).toMatch(/exit 1/);
+  });
+
+  it('AC-28 / AC-33 bucket product-images must exist (read-only Storage request; fails otherwise)', () => {
+    const s = hcStep(/product-images/);
+    expect(s, 'bucket step').toBeDefined();
+    const run = String(s?.run ?? '');
+    expect(run).toMatch(/SUPABASE_URL[^\n]*\/storage\/v1\//);
+    expect(run).toMatch(/exit 1|::error::/);
+  });
+
+  it('AC-33 ledger drift: GET /rest/v1/rpc/stock_ledger_drift must return 0 rows', () => {
+    const s = hcStep(/\/rest\/v1\/rpc\/stock_ledger_drift/);
+    expect(s, 'drift step').toBeDefined();
+    const run = String(s?.run ?? '');
+    expect(run).toMatch(/SUPABASE_URL[^\n]*\/rest\/v1\/rpc\/stock_ledger_drift/);
+    expect(run).toMatch(/\[\]|length|jq/);
+    expect(run).toMatch(/exit 1/);
+  });
+
+  it('AC-33 the service-role key is set on the drift step only, never echoed, and the step refuses prod', () => {
+    const j = regJob('hosted-checks');
+    expect(JSON.stringify(asObj(j.env)), 'job-level env').not.toMatch(SERVICE_ROLE);
+    const holders = hc().filter((s) => SERVICE_ROLE.test(stepText(s)));
+    expect(holders.map((s) => s.name), 'steps that touch the service key').toHaveLength(1);
+    const drift = holders[0];
+    expect(stepText(drift)).toMatch(/stock_ledger_drift/);
+    expect(String(asObj(drift.env).SUPABASE_SERVICE_ROLE_KEY ?? '')).toMatch(/\$\{\{\s*secrets\.SUPABASE_SERVICE_ROLE_KEY\s*\}\}/);
+    const run = String(drift.run ?? '');
+    expect(run).not.toMatch(/set -[a-z]*x/);
+    expect(run).not.toMatch(/(echo|printf)[^\n|]*\$\{?SUPABASE_SERVICE_ROLE_KEY/);
+    expect(stepText(drift)).toMatch(/SANNIDHI_PROD_REF/);
+    expect(run).toMatch(/exit 1/);
+  });
+
+  it('AC-33 hosted-checks only reads: every request is GET/HEAD', () => {
+    for (const s of hc()) {
+      const run = String(s.run ?? '');
+      expect(run, s.name ?? '').not.toMatch(/(-X|--request)\s*["']?(POST|PUT|PATCH|DELETE)/i);
+      expect(run, s.name ?? '').not.toMatch(/\s(-d|--data(-raw|-binary|-urlencode)?|-F|--form|-T|--upload-file)[\s=]/);
+    }
+  });
+
+  // ---- zero growth: DB-writing suites never run on hosted jobs ------------------------------------------
+  it.each([...HOSTED_JOBS, 'smoke'])('Zero-growth 1 %s runs no pgTAP, DBM, perf or seed', (name) => {
+    const text = JSON.stringify(regJob(name));
+    expect(text).not.toMatch(/supabase test db|npm run test:db|npm run test:perf|vitest\.(db|perf)\.config/);
+    expect(text).not.toMatch(/seed:volume|seed-volume|seed:catalogue|seed-catalogue|supabase\/seed\.sql/);
+  });
+
+  it('§6.3 no workflow runs the dev seed script (Raja runs it by hand)', () => {
+    expect(raw()).not.toMatch(/seed:catalogue|seed-catalogue/);
+    expect(regRaw()).not.toMatch(/seed:catalogue|seed-catalogue/);
   });
 });

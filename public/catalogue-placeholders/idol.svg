@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800" role="img">
+  <!-- Sannidhi catalogue placeholder: idol (hand-made, 02 fixture seed) -->
+  <rect width="800" height="800" fill="#fbf6ec"/>
+  <circle cx="400" cy="420" r="300" fill="#f5ead3"/>
+  <circle cx="400" cy="250" r="90" fill="#c9a227"/>
+  <path d="M260 600 Q260 360 400 340 Q540 360 540 600 Z" fill="#c9a227"/>
+  <path d="M400 300 Q340 420 380 480" stroke="#e8cf7a" stroke-width="30" fill="none" stroke-linecap="round"/>
+  <rect x="220" y="600" width="360" height="50" rx="10" fill="#7a1f2b"/>
+</svg>

@@ -203,3 +203,177 @@ describe('FR-8 message catalogue (en.ts)', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// 02-catalogue-inventory step 9 — `catalogue.*` copy (spec Part B §3–§7, AC text first, plan "Copy" line, C2, C4,
+// C9, R1, R2). New keys only; nothing above changes (home.catalogueTitle stays for the 01 smoke test).
+// Strings are trimmed (the "every leaf trimmed" rule above), so "From " is stored as "From" and the component
+// adds the space. Formatters return the exact text below; plurals never concatenate ("1 product").
+// Keys under catalogue.stock and catalogue.sort.options are the StockStatus / CATALOGUE_SORTS values, so
+// components index them directly.
+// ---------------------------------------------------------------------------------------------------------
+const CATALOGUE_EXACT: Array<[string, string]> = [
+  // section titles and links (Part B §3, §7; C9)
+  ['catalogue.shopByCategory', 'Shop by Category'],
+  ['catalogue.newArrivals', 'New arrivals'],
+  ['catalogue.allProducts', 'All products'],
+  ['catalogue.shopProducts', 'Shop products'],
+  ['catalogue.viewAll', 'View all'],
+  ['catalogue.viewAllProducts', 'View all products'],
+  ['catalogue.browseByCategory', 'Browse by category'],
+  ['catalogue.breadcrumb.label', 'Breadcrumb'],
+  ['catalogue.breadcrumb.home', 'Home'],
+  ['catalogue.breadcrumb.shop', 'Shop'],
+  ['catalogue.rail.previous', 'Previous categories'],
+  ['catalogue.rail.next', 'Next categories'],
+  // header search (Part B §2 SearchBox; AC-9 text)
+  ['catalogue.search.label', 'Search products'],
+  ['catalogue.search.placeholder', 'Search for pooja items'],
+  ['catalogue.search.submit', 'Search'],
+  ['catalogue.search.tooShort', 'Type at least 2 characters.'],
+  ['catalogue.search.noResultsText', 'Check the spelling, or try a simpler word like "diya" or "camphor".'],
+  ['catalogue.search.errorTitle', "Search isn't working just now"],
+  ['catalogue.search.errorText', 'Please try again, or browse by category.'],
+  // filters (Part B §2 FilterPanel / FilterDrawer / ActiveFilterChips; R2 presets)
+  ['catalogue.filters.title', 'Filters'],
+  ['catalogue.filters.close', 'Close filters'],
+  ['catalogue.filters.clearAll', 'Clear all'],
+  ['catalogue.filters.clearAllFilters', 'Clear all filters'],
+  ['catalogue.filters.apply', 'Apply'],
+  ['catalogue.filters.category', 'Category'],
+  ['catalogue.filters.price', 'Price'],
+  ['catalogue.filters.minPrice', 'Min price (₹)'],
+  ['catalogue.filters.maxPrice', 'Max price (₹)'],
+  ['catalogue.filters.availability', 'Availability'],
+  ['catalogue.filters.inStockOnly', 'In stock only'],
+  ['catalogue.filters.presets.under100', 'Under ₹100'],
+  ['catalogue.filters.presets.from100To500', '₹100–₹500'],
+  ['catalogue.filters.presets.from500To2000', '₹500–₹2,000'],
+  ['catalogue.filters.presets.over2000', 'Over ₹2,000'],
+  ['catalogue.filters.errors.minAboveMax', 'Enter a minimum price lower than the maximum.'],
+  ['catalogue.filters.errors.wholeRupees', 'Enter a price in whole rupees, like 500.'],
+  // sort (Part B §2 SortSelect, §6 "Best match")
+  ['catalogue.sort.label', 'Sort by'],
+  ['catalogue.sort.submit', 'Sort'],
+  ['catalogue.sort.options.popular', 'Popularity'],
+  ['catalogue.sort.options.relevance', 'Best match'],
+  ['catalogue.sort.options.price_asc', 'Price: low to high'],
+  ['catalogue.sort.options.price_desc', 'Price: high to low'],
+  ['catalogue.sort.options.newest', 'Newest'],
+  // pagination (Part B §2)
+  ['catalogue.pagination.label', 'Pagination'],
+  ['catalogue.pagination.previous', 'Previous'],
+  ['catalogue.pagination.next', 'Next'],
+  // stock (A11Y-8: text, never a number)
+  ['catalogue.stock.in_stock', 'In stock'],
+  ['catalogue.stock.low_stock', 'Only a few left'],
+  ['catalogue.stock.out_of_stock', 'Out of stock'],
+  // price (A11Y-9; R1)
+  ['catalogue.price.from', 'From'],
+  ['catalogue.price.mrp', 'MRP'],
+  ['catalogue.price.taxInclusive', 'Inclusive of all taxes'],
+  // product page (Part B §5)
+  ['catalogue.product.specifications', 'Specifications'],
+  ['catalogue.product.galleryLabel', 'Product images'],
+  ['catalogue.product.previousImage', 'Previous image'],
+  ['catalogue.product.nextImage', 'Next image'],
+  ['catalogue.product.imageComingSoon', 'Image coming soon'],
+  ['catalogue.product.readMore', 'Read more'],
+  ['catalogue.product.readLess', 'Read less'],
+  ['catalogue.product.chooseOption', 'Choose an option'],
+  ['catalogue.product.optionOutOfStock', 'This option is out of stock. Try another option or check back soon.'],
+  ['catalogue.product.anotherOptionAvailable', 'Another option is available above.'],
+  ['catalogue.product.productOutOfStock', 'Out of stock right now. Check back soon.'],
+  ['catalogue.product.errorTitle', "We couldn't load this product"],
+  // home (Part B §3)
+  ['catalogue.home.newArrivalsEmptyTitle', 'New products are on their way'],
+  ['catalogue.home.newArrivalsEmptyText', 'Check back soon.'],
+  ['catalogue.home.loadError', "We couldn't load the catalogue just now. Please refresh the page."],
+  // listing states (Part B §4; C5)
+  ['catalogue.listing.emptyCategoryText', "We're adding products here soon. Browse other categories."],
+  ['catalogue.listing.browseAll', 'Browse all products'],
+  ['catalogue.listing.noMatchTitle', 'No products match these filters'],
+  ['catalogue.listing.noMatchText', 'Try removing a filter or widening the price range.'],
+  ['catalogue.listing.errorTitle', "We couldn't load these products"],
+  ['catalogue.listing.errorText', 'Please try again.'],
+];
+
+describe('02 catalogue.* copy (Part B §7)', () => {
+  it.each(CATALOGUE_EXACT)('FR-10 messages.%s', (path, expected) => {
+    expect(get(path)).toBe(expected);
+  });
+
+  it('C5 a page past the last has a title and a "page 1" link label', () => {
+    for (const k of ['catalogue.listing.pastLastTitle', 'catalogue.listing.firstPage']) {
+      expect(typeof get(k), k).toBe('string');
+      expect(String(get(k)).length, k).toBeGreaterThan(0);
+    }
+  });
+
+  it('A11Y-8 catalogue.stock has exactly the three statuses', () => {
+    expect(Object.keys(get('catalogue.stock') as object).sort()).toEqual(['in_stock', 'low_stock', 'out_of_stock']);
+  });
+
+  it('AC-5 catalogue.sort.options has exactly the five sorts', () => {
+    expect(Object.keys(get('catalogue.sort.options') as object).sort()).toEqual(['newest', 'popular', 'price_asc', 'price_desc', 'relevance']);
+  });
+
+  type F1 = (a: number | string) => string;
+  type F2 = (a: number | string, b: number | string) => string;
+  type F3 = (a: number | string, b: number | string, c: number | string) => string;
+
+  it('AC-3 catalogue.productCount(n): "1 product", "32 products", "0 products"', () => {
+    const f = get('catalogue.productCount') as F1;
+    expect(f(1)).toBe('1 product');
+    expect(f(32)).toBe('32 products');
+    expect(f(0)).toBe('0 products');
+  });
+
+  it('A11Y-4 catalogue.filters.withCount(n) and showProducts(n)', () => {
+    expect((get('catalogue.filters.withCount') as F1)(2)).toBe('Filters (2)');
+    const show = get('catalogue.filters.showProducts') as F1;
+    expect(show(32)).toBe('Show 32 products');
+    expect(show(1)).toBe('Show 1 product');
+  });
+
+  it('A11Y-5 catalogue.filters.removeFilter(name) chip button name', () => {
+    expect((get('catalogue.filters.removeFilter') as F1)('Lamps & Diyas')).toBe('Remove filter: Lamps & Diyas');
+  });
+
+  it('C4 catalogue.filters.facetLabel(name, n) facet link name', () => {
+    expect((get('catalogue.filters.facetLabel') as F2)('Lamps & Diyas', 18)).toBe('Lamps & Diyas (18)');
+  });
+
+  it('A11Y-12 catalogue.pagination.pageOf and showing', () => {
+    expect((get('catalogue.pagination.pageOf') as F2)(2, 12)).toBe('Page 2 of 12');
+    expect((get('catalogue.pagination.showing') as F3)(25, 48, 132)).toBe('Showing 25–48 of 132 products');
+  });
+
+  it('A11Y-10 catalogue.product.showImage and imageOf', () => {
+    expect((get('catalogue.product.showImage') as F2)(2, 3)).toBe('Show image 2 of 3');
+    expect((get('catalogue.product.imageOf') as F2)(2, 3)).toBe('Image 2 of 3');
+  });
+
+  it('A11Y-9 catalogue.price.percentOff(n)', () => {
+    expect((get('catalogue.price.percentOff') as F1)(18)).toBe('(18% off)');
+  });
+
+  it('AC-10 catalogue.product.sku(sku)', () => {
+    expect((get('catalogue.product.sku') as F1)('LMP-KUTHU-12IN')).toBe('SKU: LMP-KUTHU-12IN');
+  });
+
+  it('A11Y-6 catalogue.product.variantSelected(option, price, stock)', () => {
+    expect((get('catalogue.product.variantSelected') as F3)('12 inch', '₹1,799', 'In stock')).toBe('12 inch selected. ₹1,799. In stock.');
+  });
+
+  it('C2 catalogue.search.resultsTitle, documentTitle and noResultsTitle', () => {
+    expect((get('catalogue.search.resultsTitle') as F1)('kuthu vilaku')).toBe('Results for "kuthu vilaku"');
+    // with meta.titleTemplate this becomes '"kuthu vilaku" search · Sannidhi'
+    expect((get('catalogue.search.documentTitle') as F1)('kuthu vilaku')).toBe('"kuthu vilaku" search');
+    expect((get('catalogue.search.noResultsTitle') as F1)('xyz')).toBe('No results for "xyz"');
+  });
+
+  it('Part B §4 catalogue.listing.emptyCategoryTitle(name)', () => {
+    expect((get('catalogue.listing.emptyCategoryTitle') as F1)('Pooja Gifts')).toBe('Nothing in Pooja Gifts yet');
+  });
+});

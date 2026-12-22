@@ -6,28 +6,36 @@ import { AnnouncementBar } from './announcement-bar';
 import { BrandLink } from './brand-mark';
 import { MainNav } from './main-nav';
 import { MainNavDrawer } from './main-nav-drawer';
+import { SearchBox } from './search-box';
 
 type HeaderProps = {
   /** Path of the current page, for aria-current in the main nav. */
   currentPath?: string;
   /** Signed-in user (from SiteHeader); null/undefined renders the "Sign in" link. */
   account?: { email: string; isStaff: boolean } | null;
+  /** Current search on /shop, shown in the search field (Part B §6). */
+  searchQuery?: string;
 };
 
 /**
- * Storefront header (mockup pattern 2–3): announcement bar, logo + tagline, account slot, main nav.
- * Search (02), Wishlist (non-goal) and Cart (05) are not rendered in 01.
+ * Storefront header (mockup pattern 2–3): announcement bar, logo + tagline, product search (02), account slot,
+ * main nav. Search sits between logo and account from 1024 px and on its own full-width row below.
+ * Wishlist (non-goal) and Cart (05) are not rendered.
  * Server pages use SiteHeader, which resolves the signed-in state; the client error page renders the
  * minimal signed-out form (Part B §9).
  */
-export function Header({ currentPath, account }: HeaderProps) {
+export function Header({ currentPath, account, searchQuery = '' }: HeaderProps) {
   return (
     <header className="bg-ivory-50">
       <AnnouncementBar />
-      <div className="mx-auto flex max-w-content items-center justify-between gap-3 px-4 pt-3 pb-2 sm:px-6">
+      <div className="mx-auto grid max-w-content grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 pt-3 pb-3 sm:px-6 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-8">
         <div className="flex min-w-0 flex-col">
           <BrandLink />
           <p className="hidden pl-14 text-small text-ink-600 sm:block">{messages.brand.tagline}</p>
+        </div>
+        <div className="order-last col-span-2 lg:order-none lg:col-span-1 lg:mx-auto lg:w-full lg:max-w-xl">
+          {/* key: a new query (client navigation) remounts the uncontrolled field with the new value */}
+          <SearchBox key={searchQuery} defaultValue={searchQuery} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {account ? (

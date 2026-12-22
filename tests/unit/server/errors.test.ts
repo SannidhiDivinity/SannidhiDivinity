@@ -181,3 +181,129 @@ describe('withErrors (§5.4)', () => {
     expect(text).not.toMatch(/\bat .*\.(ts|js):\d+/);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// 02-catalogue-inventory step 8 — stock and catalogue error mapping (spec Part A §4 "Notes for the builder").
+// Contract additions to fromPostgrest (01 mappings above unchanged; used by 02 reads and by 03/05 writes):
+//   P0001 INSUFFICIENT_STOCK | VARIANT_UNAVAILABLE | RELEASE_EXCEEDS_RESERVED | IDEMPOTENCY_CONFLICT
+//     → 409 with the same code; details.variantIds: string[] parsed from the JSON detail {"variant_ids":[…]}
+//     (absent detail → no variantIds or []; malformed detail → still 409, never a throw, never the raw text).
+//   P0001 INVALID_LINES | INVALID_QUANTITY | INVALID_REASON | INVALID_REFERENCE | INVALID_IDEMPOTENCY_KEY,
+//     and any SQLSTATE 22023 (INVALID_QUERY / INVALID_SORT / INVALID_PAGE) → 400 VALIDATION_FAILED.
+//   P0001 CATEGORY_NOT_FOUND → 404 NOT_FOUND (messages.api.errors.notFound).
+//   P0001 CATEGORY_DEPTH → 400 CATEGORY_DEPTH.
+//   23505 on a catalogue/inventory constraint (name starts categories_ / products_ / product_variants_ /
+//     product_images_ / inventory_levels_ / stock_movements_) → 409 CONFLICT; 23514 on one → 400
+//     VALIDATION_FAILED. No constraint name, column or key value in message or details. Any OTHER 23505 keeps
+//     01 behaviour (500 INTERNAL; see "NFR-S6 an unknown error" above, an approved 01 test).
+//   P0001 STOCK_WRITE_VIA_FUNCTION / STOCK_LEDGER_APPEND_ONLY are bugs, not user errors → 500 INTERNAL.
+// ---------------------------------------------------------------------------------------------------------
+const V1 = '30000000-0000-4000-8000-000000000001';
+const V2 = '30000000-0000-4000-8000-000000000002';
+const detailOf = (ids: string[]) => JSON.stringify({ variant_ids: ids });
+const leakFree = (e: InstanceType<typeof AppError>, ...needles: string[]) => {
+  const text = `${e.message} ${JSON.stringify(e.details ?? {})}`;
+  for (const n of needles) expect(text).not.toContain(n);
+};
+
+describe('fromPostgrest — 02 stock errors (409)', () => {
+  it.each(['INSUFFICIENT_STOCK', 'VARIANT_UNAVAILABLE', 'RELEASE_EXCEEDS_RESERVED'])(
+    'AC-22 P0001 %s → 409 with details.variantIds from the JSON detail',
+    (code) => {
+      const e = fromPostgrest(pg('P0001', code, detailOf([V1, V2])));
+      expect(e).toBeInstanceOf(AppError);
+      expect(e.code).toBe(code);
+      expect(e.status).toBe(409);
+      expect(e.message.length).toBeGreaterThan(0);
+      expect(e.message).not.toContain('P0001');
+      expect((e.details as { variantIds?: unknown }).variantIds).toEqual([V1, V2]);
+    },
+  );
+
+  it('AC-25 P0001 IDEMPOTENCY_CONFLICT (no detail) → 409 IDEMPOTENCY_CONFLICT, no variant ids invented', () => {
+    const e = fromPostgrest(pg('P0001', 'IDEMPOTENCY_CONFLICT'));
+    expect(e.code).toBe('IDEMPOTENCY_CONFLICT');
+    expect(e.status).toBe(409);
+    const ids = (e.details as { variantIds?: unknown } | undefined)?.variantIds;
+    expect(ids === undefined || (Array.isArray(ids) && ids.length === 0)).toBe(true);
+  });
+
+  it('NFR-S6 a malformed stock detail still maps to 409 and the raw detail never leaks', () => {
+    const raw = 'not json {variant_ids';
+    const e = fromPostgrest(pg('P0001', 'INSUFFICIENT_STOCK', raw));
+    expect(e.code).toBe('INSUFFICIENT_STOCK');
+    expect(e.status).toBe(409);
+    leakFree(e, raw);
+  });
+
+  it('NFR-S6 variantIds keeps only uuid strings from the detail', () => {
+    const e = fromPostgrest(pg('P0001', 'INSUFFICIENT_STOCK', JSON.stringify({ variant_ids: [V1, 'x@example.test', 7] })));
+    expect((e.details as { variantIds?: unknown }).variantIds).toEqual([V1]);
+  });
+});
+
+describe('fromPostgrest — 02 validation errors (400)', () => {
+  it.each(['INVALID_LINES', 'INVALID_QUANTITY', 'INVALID_REASON', 'INVALID_REFERENCE', 'INVALID_IDEMPOTENCY_KEY'])(
+    'AC-21 P0001 %s → 400 VALIDATION_FAILED',
+    (code) => {
+      const e = fromPostgrest(pg('P0001', code));
+      expect(e.code).toBe('VALIDATION_FAILED');
+      expect(e.status).toBe(400);
+      expect(e.message).toBe(messages.api.errors.validation);
+    },
+  );
+
+  it.each(['INVALID_QUERY', 'INVALID_SORT', 'INVALID_PAGE'])('AC-15 SQLSTATE 22023 %s → 400 VALIDATION_FAILED', (msg) => {
+    const e = fromPostgrest(pg('22023', msg));
+    expect(e.code).toBe('VALIDATION_FAILED');
+    expect(e.status).toBe(400);
+    leakFree(e, msg);
+  });
+
+  it('AC-16 P0001 CATEGORY_DEPTH → 400 CATEGORY_DEPTH', () => {
+    const e = fromPostgrest(pg('P0001', 'CATEGORY_DEPTH'));
+    expect(e.code).toBe('CATEGORY_DEPTH');
+    expect(e.status).toBe(400);
+    expect(e.message.length).toBeGreaterThan(0);
+  });
+
+  it('AC-16 23514 on a catalogue check constraint → 400 VALIDATION_FAILED with no constraint name', () => {
+    const e = fromPostgrest(
+      pg('23514', 'new row for relation "product_variants" violates check constraint "product_variants_price_le_mrp"', 'Failing row contains (…).'),
+    );
+    expect(e.code).toBe('VALIDATION_FAILED');
+    expect(e.status).toBe(400);
+    leakFree(e, 'product_variants_price_le_mrp', 'Failing row');
+  });
+
+  it('AC-16 23505 on a catalogue unique constraint → 409 CONFLICT with no key value', () => {
+    const e = fromPostgrest(
+      pg('23505', 'duplicate key value violates unique constraint "products_slug_key"', 'Key (slug)=(brass-kuthu-vilakku) already exists.'),
+    );
+    expect(e.code).toBe('CONFLICT');
+    expect(e.status).toBe(409);
+    leakFree(e, 'products_slug_key', 'brass-kuthu-vilakku');
+  });
+});
+
+describe('fromPostgrest — 02 not found and internal', () => {
+  it('AC-15 P0001 CATEGORY_NOT_FOUND → 404 NOT_FOUND', () => {
+    const e = fromPostgrest(pg('P0001', 'CATEGORY_NOT_FOUND'));
+    expect(e.code).toBe('NOT_FOUND');
+    expect(e.status).toBe(404);
+    expect(e.message).toBe(messages.api.errors.notFound);
+  });
+
+  it.each(['STOCK_WRITE_VIA_FUNCTION', 'STOCK_LEDGER_APPEND_ONLY'])('AC-18 AC-19 P0001 %s (a server bug) → 500 INTERNAL', (msg) => {
+    const e = fromPostgrest(pg('P0001', msg));
+    expect(e.code).toBe('INTERNAL');
+    expect(e.status).toBe(500);
+    leakFree(e, msg);
+  });
+
+  it('AC-21 receive_stock FORBIDDEN (42501) → 403 FORBIDDEN', () => {
+    const e = fromPostgrest(pg('42501', 'FORBIDDEN'));
+    expect(e.code).toBe('FORBIDDEN');
+    expect(e.status).toBe(403);
+  });
+});

@@ -1,16 +1,19 @@
 // AC-31 · spec §6.7 · Part C §5: summarise a job's test results for the evidence artifact.
 // Usage (repo root): tsx scripts/regression-summary.ts --job <name>
 // Reads   test-results/unit/junit.xml · test-results/db/*.tap (or db/junit.xml) · test-results/e2e/results.json
-//         (e2e/junit.xml only when results.json is missing; never both).
+//         (e2e/junit.xml only when results.json is missing; never both) · test-results/perf/junit.xml and
+//         test-results/perf/perf.json (02 AC-31: one row per speed target, p50/p95/max against the budget).
 // Writes  test-results/summary.json, test-results/db/junit.xml (from TAP, when missing) and a markdown table
 //         to $GITHUB_STEP_SUMMARY (stdout when unset). Always exits 0: the job's own steps carry pass/fail.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-type SuiteName = 'unit' | 'db' | 'e2e';
+type SuiteName = 'unit' | 'db' | 'e2e' | 'perf';
 type Failure = { name: string; message: string };
 type Suite = { suite: SuiteName; passed: number; failed: number; skipped: number; durationMs: number; failures: Failure[] };
-type Summary = { job: string; suites: Suite[] };
+type PerfRow = { target: string; n: number; p50: number; p95: number; max: number; budgetMs: number; pass: boolean };
+type Perf = { volumeSeedMs: number | null; results: PerfRow[] };
+type Summary = { job: string; suites: Suite[]; perf?: Perf };
 type Case = { classname: string; name: string; status: 'passed' | 'failed' | 'skipped'; message: string; durationMs: number };
 
 const RESULTS = 'test-results';
@@ -246,17 +249,60 @@ function collect(): Suite[] {
     console.error(`regression-summary: could not read e2e results (${(e as Error).message})`);
   }
 
+  try {
+    const xml = read(join(RESULTS, 'perf/junit.xml'));
+    if (xml !== null) suites.push(toSuite('perf', parseJunit(xml), junitDuration(xml)));
+  } catch (e) {
+    console.error(`regression-summary: could not read perf results (${(e as Error).message})`);
+  }
+
   return suites;
+}
+
+function collectPerf(): Perf | undefined {
+  try {
+    const json = read(join(RESULTS, 'perf/perf.json'));
+    if (json === null) return undefined;
+    const data = JSON.parse(json) as { volumeSeedMs?: number | null; results?: Partial<PerfRow>[] };
+    const results = (Array.isArray(data.results) ? data.results : []).map((r) => ({
+      target: String(r.target ?? '(unnamed)'),
+      n: Number(r.n ?? 0),
+      p50: Number(r.p50 ?? NaN),
+      p95: Number(r.p95 ?? NaN),
+      max: Number(r.max ?? NaN),
+      budgetMs: Number(r.budgetMs ?? NaN),
+      pass: r.pass === true,
+    }));
+    return { volumeSeedMs: typeof data.volumeSeedMs === 'number' ? data.volumeSeedMs : null, results };
+  } catch (e) {
+    console.error(`regression-summary: could not read perf/perf.json (${(e as Error).message})`);
+    return undefined;
+  }
 }
 
 function cell(s: string): string {
   return s.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
 }
 
+function perfMarkdown(perf: Perf | undefined): string[] {
+  if (!perf) return [];
+  const lines = ['', '#### Catalogue speed (p95 budget per target)', ''];
+  if (perf.volumeSeedMs !== null) lines.push(`Volume seed: ${(perf.volumeSeedMs / 1000).toFixed(1)} s`, '');
+  if (perf.results.length === 0) {
+    lines.push('No speed results were recorded.');
+    return lines;
+  }
+  lines.push('| Target | n | p50 (ms) | p95 (ms) | max (ms) | Budget (ms) | Result |', '|---|---|---|---|---|---|---|');
+  for (const r of perf.results) {
+    lines.push(`| ${cell(r.target)} | ${r.n} | ${r.p50} | ${r.p95} | ${r.max} | ${r.budgetMs} | ${r.pass ? 'pass' : 'FAIL'} |`);
+  }
+  return lines;
+}
+
 function markdown(summary: Summary): string {
   const lines = [`### Test results — job \`${summary.job}\``, ''];
   if (summary.suites.length === 0) {
-    lines.push('No test results were found.', '');
+    lines.push('No test results were found.', ...perfMarkdown(summary.perf), '');
     return lines.join('\n');
   }
   lines.push('| Suite | Passed | Failed | Skipped | Duration (s) |', '|---|---|---|---|---|');
@@ -269,6 +315,7 @@ function markdown(summary: Summary): string {
     for (const f of failures.slice(0, 50)) lines.push(`- **${f.suite}** ${cell(f.name)} — ${cell(f.message.slice(0, 300))}`);
     if (failures.length > 50) lines.push(`- …and ${failures.length - 50} more (see summary.json)`);
   }
+  lines.push(...perfMarkdown(summary.perf));
   lines.push('');
   return lines.join('\n');
 }
@@ -281,7 +328,8 @@ function main(): void {
   } catch (e) {
     console.error(`regression-summary: ${(e as Error).message}`);
   }
-  const summary: Summary = { job, suites };
+  const perf = collectPerf();
+  const summary: Summary = perf ? { job, suites, perf } : { job, suites };
   try {
     mkdirSync(RESULTS, { recursive: true });
     writeFileSync(join(RESULTS, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);

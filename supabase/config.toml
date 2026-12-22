@@ -38,8 +38,10 @@ api_url = "http://127.0.0.1"
 enabled = true
 port = 54324
 
+# Local only: on so 03 can try real uploads into bucket product-images. Fixture images are committed
+# SVGs, so CI stacks keep storage-api excluded (e2e `supabase start -x ...,storage-api`).
 [storage]
-enabled = false
+enabled = true
 
 [edge_runtime]
 enabled = false

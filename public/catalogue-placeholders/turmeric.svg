@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800" role="img">
+  <!-- Sannidhi catalogue placeholder: turmeric (hand-made, 02 fixture seed) -->
+  <rect width="800" height="800" fill="#fbf6ec"/>
+  <circle cx="400" cy="420" r="300" fill="#f5ead3"/>
+  <path d="M230 420 Q400 620 570 420 Z" fill="#c9a227"/>
+  <ellipse cx="400" cy="420" rx="170" ry="30" fill="#e3a21a"/>
+  <path d="M290 420 Q400 310 510 420 Z" fill="#f0b323"/>
+</svg>

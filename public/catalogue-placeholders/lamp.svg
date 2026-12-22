@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800" role="img">
+  <!-- Sannidhi catalogue placeholder: lamp (hand-made, 02 fixture seed) -->
+  <rect width="800" height="800" fill="#fbf6ec"/>
+  <circle cx="400" cy="420" r="300" fill="#f5ead3"/>
+  <rect x="370" y="250" width="60" height="330" fill="#c9a227"/>
+  <path d="M260 250 Q400 330 540 250 L520 220 L280 220 Z" fill="#c9a227"/>
+  <ellipse cx="400" cy="620" rx="170" ry="40" fill="#c9a227"/>
+  <rect x="330" y="570" width="140" height="40" fill="#e8cf7a"/>
+  <path d="M400 150 C430 200 440 240 400 280 C360 240 370 200 400 150 Z" fill="#f2a33a"/>
+</svg>

@@ -186,6 +186,55 @@ describe('@smoke (prod-safe: anon GETs only)', () => {
   });
 });
 
+// 02 step 13 (plan "Tester annotation"): prod has no fixture catalogue, so a file holding @smoke tests must not
+// depend on it, directly or through an e2e helper; and the fixture-independent storefront smoke set exists.
+describe('@smoke storefront set (02: fixture-independent)', () => {
+  const FIXTURE_IMPORT = /from\s+['"][^'"]*tests\/fixtures\/catalogue(\.ts)?['"]/;
+  const localImports = (file: string): string[] =>
+    lines(file)
+      .map((l) => /from\s+['"](\.{1,2}\/[^'"]+)['"]/.exec(l)?.[1])
+      .filter((p): p is string => !!p)
+      .map((p) => join(file, '..', p).replace(/\\/g, '/'))
+      .filter((p) => !p.startsWith('..'))
+      .map((p) => (p.endsWith('.ts') ? p : `${p}.ts`));
+
+  it('PLAN-13 a file holding @smoke tests does not import tests/fixtures/catalogue (nor via an e2e helper)', () => {
+    const files = [...new Set(full.specs.filter((s) => has(s, '@smoke')).map((s) => s.file))];
+    expect(files.length).toBeGreaterThan(0);
+    const hits: string[] = [];
+    for (const f of files) {
+      for (const file of [f, ...localImports(f)]) {
+        if (lines(file).some((l) => FIXTURE_IMPORT.test(l))) hits.push(file);
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('PLAN-13 the guard catches a fixture import', () => {
+    expect(FIXTURE_IMPORT.test("import { KUMKUM } from '../../tests/fixtures/catalogue';")).toBe(true);
+    expect(FIXTURE_IMPORT.test("import { c } from '../helpers/catalogue';")).toBe(false);
+  });
+
+  it('PLAN-13 @smoke covers /shop, a live product page, catalogue 404s, the three catalogue GETs and q=a → 400', () => {
+    const smoke = full.specs.filter((s) => has(s, '@smoke')).map((s) => s.title).join('\n');
+    expect(smoke).toMatch(/\/shop returns 200/);
+    expect(smoke).toMatch(/live product page/);
+    expect(smoke).toMatch(/unknown \/shop\/<slug> returns 404/);
+    expect(smoke).toMatch(/unknown \/products\/<slug> returns 404/);
+    expect(smoke).toMatch(/GET \/api\/v1\/catalogue\/categories/);
+    expect(smoke).toMatch(/GET \/api\/v1\/catalogue\/products:/);
+    expect(smoke).toMatch(/GET \/api\/v1\/catalogue\/products\/\{slug\}/);
+    expect(smoke).toMatch(/q=a → 400/);
+    expect(smoke).toMatch(/A11Y-17/);
+  });
+
+  it('PLAN-13 the storefront catalogue specs are hosted-safe: no @writes, @local-mail or @local-only', () => {
+    const bad = full.specs.filter((s) => s.file.startsWith('catalogue/') && (has(s, '@writes') || has(s, '@local-mail') || has(s, '@local-only')));
+    expect(bad.map(where)).toEqual([]);
+    expect(full.specs.filter((s) => s.file.startsWith('catalogue/')).length).toBeGreaterThan(0);
+  });
+});
+
 describe('@writes / @local-mail (zero-growth rule 1: never on hosted)', () => {
   it('Zero-growth 1 every test that writes (in its body or an enclosing hook) carries @writes', () => {
     const missing = full.specs.filter((s) => {

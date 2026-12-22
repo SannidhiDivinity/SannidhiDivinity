@@ -8,7 +8,8 @@
 //    Local (ephemeral stack): roles are made exactly the baseline, plus one grant-target user per worker.
 // 3. Each signed-in principal gets a browser session through the app's own magic-link route
 //    (admin generateLink → /auth/confirm; no email is sent) saved as storageState.
-// 4. Hosted: row counts of profiles, staff_roles and audit_log are snapshotted for the growth guard.
+// 4. Hosted: row counts of profiles, staff_roles, audit_log and the six 02 catalogue tables are snapshotted for
+//    the growth guard (HOSTED_GUARDED_TABLES, AC-32).
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { chromium, type FullConfig } from '@playwright/test';
 import {
@@ -20,7 +21,7 @@ import {
   magicLinkTokenHash,
   type AdminClient,
 } from '../tests/fixtures/admin-client';
-import { countRows } from '../tests/fixtures/growth-guard';
+import { countRows, HOSTED_GUARDED_TABLES } from '../tests/fixtures/growth-guard';
 import {
   AUTH_DIR,
   e2eTarget,
@@ -92,6 +93,6 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 
   if (target === 'hosted') {
     // Snapshot after the insert-only-missing step: from here on the run must not add a single row.
-    writeFileSync(GROWTH_BASELINE_PATH, JSON.stringify(await countRows(admin)));
+    writeFileSync(GROWTH_BASELINE_PATH, JSON.stringify(await countRows(admin, HOSTED_GUARDED_TABLES)));
   }
 }

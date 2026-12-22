@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      perf: ${{ steps.perf-filter.outputs.perf }}
     steps:
       - uses: actions/checkout@v4
       - id: filter
@@ -34,6 +35,17 @@ jobs:
               - '**'
               - '!sdlc/**'
               - '!**/*.md'
+      # Catalogue speed gate (02 AC-31): runs only when the diff touches what it measures.
+      # Separate step: the `code` filter above uses predicate-quantifier `every`, this one needs `some`.
+      - id: perf-filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            perf:
+              - 'supabase/**'
+              - 'src/server/services/catalogue*'
+              - 'src/app/(store)/**'
+              - 'src/app/api/v1/catalogue/**'
       - name: List changed files
         env:
           CODE: ${{ steps.filter.outputs.code }}
@@ -109,12 +121,22 @@ jobs:
           version: 3.7.0
       - name: Start Postgres (applies supabase/migrations)
         run: supabase db start
-      - name: pgTAP
+      - name: Export local DB URL (ephemeral stack, local demo credentials)
         shell: bash
+        run: |
+          set -euo pipefail
+          supabase status -o env | grep -E '^DB_URL=' | tr -d '"' >> "$GITHUB_ENV"
+      - name: Load fixture catalogue (supabase/seed.sql; db start skips seeds)
+        shell: bash
+        run: psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f supabase/seed.sql
+      - name: pgTAP + DBM (npm run test:db)
+        shell: bash
+        env:
+          CI: 'true'
         run: |
           set -o pipefail
           mkdir -p test-results/db
-          supabase test db | tee test-results/db/pgtap.tap
+          npm run test:db | tee test-results/db/pgtap.tap
       - name: Database types match the migrations
         run: bash scripts/check-db-types.sh
       - name: Summary
@@ -188,10 +210,76 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
+  perf:
+    name: perf
+    needs: changes
+    if: needs.changes.outputs.perf == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      PERF_BASE_URL: http://127.0.0.1:3000
+    steps:
+      # Catalogue speed gate (02 AC-30, AC-31): ephemeral stack (migrations + fixture seed), `next start`, then
+      # tests/perf/** loads and times the volume seed itself and measures p95 of the 7 targets; uses no repository secret.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Start local Supabase (db, rest, kong, auth)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime,storage-api
+      - name: Export local stack env (local demo keys, not secrets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase status -o env > /tmp/supabase.env
+          get() { for k in "$@"; do v=$(grep -E "^$k=" /tmp/supabase.env | head -n1 | cut -d= -f2- | tr -d '"'); if [ -n "$v" ]; then echo "$v"; return; fi; done; }
+          {
+            echo "DB_URL=$(get DB_URL)"
+            echo "NEXT_PUBLIC_SUPABASE_URL=$(get API_URL)"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$(get ANON_KEY PUBLISHABLE_KEY)"
+          } >> "$GITHUB_ENV"
+      - run: npm run build
+      - name: Start the app (next start, background) and wait for it
+        shell: bash
+        run: |
+          mkdir -p test-results/perf
+          nohup npm run start -- -H 127.0.0.1 -p 3000 > test-results/perf/next-start.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS -o /dev/null "${PERF_BASE_URL}/api/v1/health"; then echo "app up after ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::next start did not answer within 60 s"
+          tail -n 50 test-results/perf/next-start.log
+          exit 1
+      - name: Catalogue speed gate (npm run test:perf)
+        run: npm run test:perf
+      - name: Query plans (scripts/perf-catalogue.ts, informational)
+        if: always()
+        run: npx tsx scripts/perf-catalogue.ts
+      - name: Summary
+        if: always()
+        run: npm run regression:summary -- --job perf
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-ci-${{ github.run_id }}-perf
+          path: |
+            test-results/
+          retention-days: 90
+          if-no-files-found: warn
+
   ci-result:
     name: ci-result
     if: always()
-    needs: [changes, quality, db, e2e]
+    needs: [changes, quality, db, e2e, perf]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
