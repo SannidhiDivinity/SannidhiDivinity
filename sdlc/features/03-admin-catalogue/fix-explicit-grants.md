@@ -200,3 +200,15 @@ Existing tests 05, 07, 10, 11 and 13 must pass unchanged; none of their expectat
   - [Likely] Supabase CLI's defaults for postgres are schema-scoped (`in schema public`), so the (f) probes pass after §4 in CI as they do on the stub. If CI shows global defaults, log `Blocked - needs architect`.
   - [Likely] R2 matches revokes by name + input types; the blanket `on all functions in schema` form does not count (§5 "names the function").
 - Next: builder adds §4 migration and rollback exactly; then `npm run test` and `npm run test:db` green in CI.
+
+#### builder · hotfix explicit grants migration (§4) · 2026-12-22
+- Read: CLAUDE.md, architecture.md, this doc (§4, tester handoff d8dead4), 02 plan.md DB-run notes.
+- Produced: `supabase/migrations/20261222000100_explicit_api_grants.sql` and `supabase/rollbacks/20261222000100_explicit_api_grants.down.sql`, copied verbatim from §4. No test paths, existing migrations or app code touched.
+- Results: scratch PG16 + pgTAP cluster `/tmp/pgv` (Supabase role/auth stub, fresh DB, all 8 migrations + seed.sql): `pg_prove supabase/tests/*.test.sql` 18 files (00–07, 10–19), 885/885 PASS, `19_` 49/49. DBM `DB_URL=<throwaway> npx vitest run -c vitest.db.config.ts` 11/11. Rollback runs clean (service_role INSERT on profiles and PUBLIC EXECUTE on is_spec_list restored; `19_` red as expected); re-apply twice (idempotent) then full suite 885/885 again. DB dropped, cluster stopped. `npm run lint` 0 · `npm run typecheck` 0 · `npm run test` 65 files, 1503/1503 · `npm run build` exit 0.
+- Not run here: `npm run test:db` via Supabase CLI and `scripts/check-db-types.sh` (both need Docker; none here), `npm run test:e2e` (needs a Supabase stack). CI authoritative.
+- State: built; `src/types/database.ts` unchanged (grant-only migration, no table/column/function signature change).
+- Assumptions / open issues:
+  - [Likely] Generated types are unaffected by grants; check-db-types in CI confirms.
+  - [Likely] (g)/(f) hold on the CLI stack as on the stub; if CI shows global defaults, `Blocked - needs architect`.
+  - [Certain] Applying to hosted dev and moving the roadmap locks to 03 still need Raja's OK; nightly drift check flags dev until applied.
+- Next: push/PR with full CI (test:db, e2e, db-types); Raja approves dev apply.
