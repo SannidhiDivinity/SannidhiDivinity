@@ -1,5 +1,5 @@
 # Intent: Stock operations and bulk pricing (03b)
-Author: Claude (planner) for Raja · Status: draft · Date: 2026-12-22
+Author: Claude (planner) for Raja · Status: approved (Raja, 2026-12-22) · Date: 2026-12-22
 Roadmap item: 03b-stock-ops-pricing · Release: R1 (last feature before "Catalogue live") · Moves product metric: Fulfilment accuracy (stock on screen matches the shelf, so orders from 05 do not promise missing items).
 Needs: schema lock and architecture lock (new movement type, new stock and price functions). Roadmap shows both free [Certain]; the roadmap update happens on main with Raja's OK. Depends on 03a (shipped PR 6); the 03a dev migration was pending Raja's OK at the last plan log [Uncertain whether it has been applied since].
 
@@ -38,7 +38,7 @@ inventory_operator (adjust, history, low-stock list); store_admin (all, plus bul
 ## Out of scope
 Suppliers and purchase orders; CSV import/export (unless chosen in Q3); stock transfers between locations or a one-step "move stock between variants" (use two adjusts); stocktake sessions; scheduled or timed price changes and sale windows; MRP-only bulk edits unless ticked with price (Q4); kit and tier pricing and margin checks (04); reservation expiry (05); `commit` on dispatch and returns restock (07); email low-stock alerts (07 or later); the 03a review nits (separate small PR if wanted).
 
-## Open questions for Raja
+## Open questions for Raja (answered 2026-12-22: Raja approved option (a), the recommendation, for Q1–Q5)
 1. **Adjust reasons.** (a) Fixed list: Damaged, Expired / spoiled, Lost or missing, Count correction (up or down), Found (up), Returned to supplier, Other (note required); (b) free text only; (c) fixed list without Other. **Recommend (a):** fixed reasons make shrinkage reportable (for example, how much flower stock spoils), and Other keeps rare cases possible.
 2. **Who may adjust down.** (a) store_admin and inventory_operator, any size; (b) inventory_operator up to a limit (e.g. 20 units) per adjust, larger needs store_admin; (c) store_admin only for decreases. **Recommend (a):** the person at the shelf must be able to fix the count the same day. Every adjust is in the ledger with actor and reason, and an approval step can come later if shrinkage looks wrong.
 3. **Bulk price method.** (a) On-screen % / ₹ change or set-to-value over a filtered selection; (b) CSV upload; (c) both. **Recommend (a):** it covers festival rises and category discounts, and avoids file parsing and spreadsheet errors. CSV can follow later.
