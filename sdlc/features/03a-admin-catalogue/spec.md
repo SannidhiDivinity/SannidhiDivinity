@@ -1,14 +1,27 @@
 # Spec: Admin catalogue (03a)
-Intent: ./intent.md · Status: draft (Parts A and B merged; Part C to follow) · Date: 2026-12-22
+Intent: ./intent.md · Status: draft — all parts merged, awaiting Raja · Date: 2026-12-22
 Holds: architecture lock and schema lock (roadmap commit 18ae24a, pending merge as PR 5).
-Part A technical (architect). Part B UX (designer) and Part C test strategy (tester) are placeholders below.
+Part A technical (architect, aligned 2026-12-22 with Part B and Part C assuming D1–D9 are approved as recommended). Part B UX (designer). Part C test strategy (tester).
 
-## Role conflicts (filled when Parts B and C land)
-| # | Topic | Positions | Proposed resolution |
+## Role conflicts
+| # | Topic | Positions | Resolution |
 |---|---|---|---|
 | C1 | Image active on upload | Architect AC-15: uploaded image row is active at once. Designer §16: flags this vs "new rows start inactive". | Keep active-on-upload: an image only shows once its product is active, so the product's inactive start protects the shop. Raja confirms with D2. |
 | C2 | Price history visibility | Designer: History tab hidden for inventory_operator (audit_log is store_admin-only, 01 AC-24). Architect D3: same. | Agreed: store_admin only. |
 | C3 | Main image | Designer: no primary flag; first in order is main, "Make main image" moves to position 1. Architect: sort order only. | Agreed: sort order, no new column. |
+| C4 | Page titles | Part A §5.4: `/admin/catalogue` and `/admin/inventory` keep `{Section} · Sannidhi` (01 tests). Part B A11Y-15: `{Page} · … · Admin · Sannidhi`. | Both, by level (AC-41): the two section roots keep `{Section} · Sannidhi` so 01 `admin-shell.spec.ts` stays as approved under D5; every sub-page is `{Page} · Admin · Sannidhi` (product sub-pages `{Product} · {Tab} · Admin · Sannidhi`). Part B A11Y-15 reads with this exception for the two roots. |
+| C5 | Error codes | Part A: `CONFLICT` + field for duplicate slug/SKU, `STALE_WRITE`, `PRODUCT_NEEDS_ACTIVE_VARIANT`. Part B: `SLUG_TAKEN`, `SKU_TAKEN`, `CONFLICT` (stale edit), `PRODUCT_NO_ACTIVE_VARIANT`. | Architect names codes (B §0); one code per meaning: `SLUG_TAKEN` (field `slug`), `SKU_TAKEN` (field `sku`), `CONFLICT` = stale edit only (D7, AC-34; replaces `STALE_WRITE`), `PRODUCT_NEEDS_ACTIVE_VARIANT` (keeps the DB exception name; B's copy keyed to it), new `SKU_LOCKED` (D9). The 02 `/api/v1` mapping (any catalogue `23505` → `CONFLICT`) is unchanged; the admin action mapper checks constraint names first (§3 errors table). |
+| C6 | Product list page size and order | Part A: 50 per page, `updated_at desc`. Part B: 25 per page, name A–Z. | Part B: 25 per page (a 360 px list of 50 cards is too long), order `lower(name), id` (stable position while staff scan and edit). `admin_products` default `p_limit` 25, clamp 1–100 (AC-5). Part C's `24_admin_products` order and paging cases follow this. |
+| C7 | Receive route and fields | Part A: `/admin/inventory/[variantId]/receive`, optional supplier reference. Part B: `/admin/inventory/variants/<id>/receive`, no reference field. | Part B's route. Part A's optional field stays: designer adds Input "Supplier reference (optional)" after Note in §11 (helper "Invoice or delivery note number. Letters, numbers and . _ : - only."; error "Use letters, numbers and . _ : - only, up to 100 characters."). |
+| C8 | Image reorder | Part A: `moveImage` swaps with neighbour (2 updates). Part B: full new order with a concurrency check. | Part B: one call to new invoker function `reorder_product_images(product, expected order, new order)` (AC-38). It refuses with `CONFLICT` when the active order differs from what the page showed, and is atomic, so "Make main image" is one move too. Conflict reloads the list (B §6). |
+| C9 | Inventory default sort | Part A: unspecified. Part B: low stock first, then name; exact SKU first. | Part B, specified in AC-39 via new definer read `admin_stock_variants`: exact SKU match first, then out of stock, low stock, in stock, then product name, variant display order. |
+| C10 | Axe threshold | Part A AC-33: no serious/critical. Part B A11Y-1: 0 violations. | 0 violations (stricter); AC-33 updated. |
+| C11 | `19_api_grants` change size | Part C §6 item 2: one row, plan 49 → 50. Part A (now): three new public functions. | AC-30: three rows (`admin_products`, `admin_stock_variants`, `reorder_product_images`) → `{authenticated}`, plan 49 → 52. Same approved contract, the tester updates §6 item 2 before writing the test. |
+| C12 | `permissions.test.ts` | Part C §6 item 3: adding `write.*` to `SECTION_ROLES` breaks an approved test; architect to choose. | No test change: action roles live in a separate `ACTION_ROLES` map in `src/lib/auth/permissions.ts` (§5.3); `SECTION_ROLES` and `PAGE_SECTIONS` are untouched. |
+| C13 | Price history scope (Part C gap 4) | Part A AC-14: latest 10 per variant, panel on the variant. Part B §8: product History page, 20 per page, product + its variants; category "Recent changes" last 10. | Part B (AC-14 rewritten). No per-variant panel. |
+| C14 | Part C gaps 1–3 | Tester: D9 SKU lock has no server rule; "1,799.50" fails the `Rupees` regex without JS; category image remove has no AC. Designer: UI lock (B §5), MoneyInput strips commas, "Remove image" (B §12). | Server rules added: AC-35 + trigger `product_variants_sku_lock` (`SKU_LOCKED`); `Rupees` strips commas on the server (AC-10, §5.2), so A11Y-18 holds without JS; AC-40 covers replace and remove. Gap 5 (perf session) stays with the tester. |
+
+Part C text written against the earlier Part A (traceability rows for AC-3, AC-5, AC-14, FR-5; §6 items 2–3; §7 gaps 1–4; §8 "Tests assume" column) is superseded by the resolutions above; the tester updates Part C before writing tests.
 
 ## Decisions needed from Raja
 - **D1 Price history = `audit_log` entries.** Every price, MRP or active change on a variant writes one audit entry (who, when, old → new). Creating a variant also writes one entry with its starting price, so the history is complete. No separate `price_history` table. 03b adds a batch id for bulk edits. **Recommend: yes.** Orders freeze their own prices in 05, so a history table would add no safety.
@@ -16,7 +29,7 @@ Part A technical (architect). Part B UX (designer) and Part C test strategy (tes
 - **D3 inventory_operator access.** Inventory operators get read-only catalogue screens (no edit, activate or upload controls, and the server refuses those writes) plus receive stock. They cannot see price history. **Recommend: yes.** RLS already works this way, so no database change is needed.
 - **D4 Storage in CI.** Two options: (a) run Storage on the throwaway e2e stacks only, so upload tests use real signed uploads, real bucket limits and real Storage policies; or (b) keep Storage out of CI and test uploads against a stub. **Recommend (a).** This partly reverses the 02 decision "no Storage in CI". Hosted runs still never upload anything. See §8 item 5.
 - **D5 One approved 01 test must change.** `e2e/admin/admin-shell.spec.ts` checks that `/admin/catalogue` and `/admin/inventory` show "Coming soon". 03a replaces those pages, so these two paths must leave that test's `COMING_SOON` list. The heading, title and 360 px checks stay as they are. The tester makes the change only after you approve it. **Recommend: approve.**
-- **D6–D9 (UX):** see Part B §15: activation prerequisites, edit conflicts, hiding live items, SKU changes.
+- **D6–D9 (UX):** see Part B §15: activation prerequisites, edit conflicts, hiding live items, SKU changes. Part A now implements each recommendation: D6 → AC-8, AC-36; D7 → FR-5, AC-34; D8 → AC-37; D9 → AC-35 (DB trigger `SKU_LOCKED`). If Raja picks an alternative, the matching AC and the migration section change before build.
 
 ---
 
@@ -28,24 +41,24 @@ Principals as in 02: **anon**, **customer** (signed in, no role), **SA** store_a
 All write ACs are `@writes` and run on throwaway stacks only (zero growth). Admin screens are server-rendered, `/admin/**` only.
 
 ### US-1 Categories (SA edits; IO reads)
-- **AC-1 List.** Given SA or IO opens the categories screen, then all categories appear, active and inactive, as a 2-level tree ordered by `sort_order`, then `name`. Each shows its status (Active/Inactive), its product count (all products, active and inactive) and its image if it has one. IO sees no create, edit, activate or upload controls.
-- **AC-2 Create.** Given SA submits a valid name (1–80), an optional Tamil name, a slug (suggested from the name, `^[a-z0-9]+(-[a-z0-9]+)*$`, ≤ 80), an optional parent and a sort order, then one inactive category is created, with `updated_by` = SA. A duplicate slug returns field error `slug` (`CONFLICT`). A parent that is itself a sub-category, or a parent change on a category that has children, returns `CATEGORY_DEPTH`. In both error cases no row is written.
-- **AC-3 Edit.** Given SA edits name, Tamil name, slug, parent, sort order or image, then the row updates. If the row changed since the form loaded (`expectedUpdatedAt` mismatch), the action returns `STALE_WRITE` and changes nothing. The image uses the US-4 upload pipeline, stored at `categories/<categoryId>/<imageId>.<ext>`, one image per category.
-- **AC-4 Activate / deactivate.** Given SA toggles a category, then `is_active` flips and exactly one `audit_log` entry is written (`category.activated` / `category.deactivated`). Before a deactivation, the confirm step shows how many active products it will hide. Hidden products follow 02 FR-2: they leave the storefront HTML on the next request, and `/api/v1/catalogue/*` within 60 s.
+- **AC-1 List.** Given SA or IO opens the categories screen, then all categories appear, active and inactive, as a 2-level tree ordered by `sort_order`, then `name`. Each shows its status (Active/Inactive), its product count (all products, active and inactive), "Hidden: parent inactive" for an active child of an inactive parent, and its image if it has one. IO sees no create, edit, activate or upload controls.
+- **AC-2 Create.** Given SA submits a valid name (1–80), an optional Tamil name, a slug (suggested from the name, `^[a-z0-9]+(-[a-z0-9]+)*$`, ≤ 80), an optional parent and a sort order, then one inactive category is created, with `updated_by` = SA. A duplicate slug returns `SLUG_TAKEN` (field `slug`). A parent that is itself a sub-category, or a parent change on a category that has children, returns `CATEGORY_DEPTH`. In both error cases no row is written.
+- **AC-3 Edit.** Given SA edits name, Tamil name, slug, parent, sort order or image, then the row updates. If the row changed since the form loaded, the action returns `CONFLICT` and changes nothing (AC-34). The image uses the US-4 upload pipeline (same type, size and dimension rules, no alt text), stored at `categories/<categoryId>/<imageId>.<ext>`, one image per category; replacing or removing it is AC-40. The database refuses a `categories/` path whose second segment is not the row's id (`IMAGE_PATH_MISMATCH`).
+- **AC-4 Activate / deactivate.** Given SA toggles a category, then `is_active` flips and exactly one `audit_log` entry is written (`category.activated` / `category.deactivated`). Before a deactivation, the confirm step shows how many live products it will hide (AC-37); deactivation is never blocked (D8). Hidden products follow 02 FR-2: they leave the storefront HTML on the next request, and `/api/v1/catalogue/*` within 60 s.
 
 ### US-2 Products (SA edits; IO reads)
-- **AC-5 List, search, filters.** Given SA or IO opens `/admin/catalogue`, then products are listed 50 per page, newest edit first (`updated_at desc, id`). Each shows name, category, Active/Inactive, variant count (active/total), lowest active price, stock status and first active image. `q` (2–100 chars after trim; `%`, `_` and `\` match literally) matches the English or Tamil name or slug as a case-insensitive substring, or any SKU as a prefix. Filters: category (a top-level category includes its sub-categories), active/inactive, and stock status. A product's stock status is the best status among its active variants, or among all its variants when none is active. A product with no variants shows "No variants" and is left out when a stock filter is set. Filter state is in the URL.
-- **AC-6 Create.** Given SA submits a valid category, name (1–120), optional Tamil name, slug (≤ 80), description (≤ 5 000, plain text), specifications (≤ 20 ordered `{label 1–40, value 1–120}` pairs) and sort order, then one inactive product is created. A duplicate slug returns field error `slug`. An inactive category is allowed, and the form warns that the product stays hidden until the category is active.
-- **AC-7 Edit.** As AC-6 for every field, with `STALE_WRITE` on a stale form. If the product has ever been visible, changing its slug shows a warning that old links will return 404. There are no redirects in 03a.
-- **AC-8 Activation rule.** Given a product with no active variant, when SA activates it, then the action returns `PRODUCT_NEEDS_ACTIVE_VARIANT`. The database enforces the same rule for every caller, and nothing changes. Given ≥ 1 active variant, then it activates and writes exactly one `product.activated` entry. It appears on the storefront when its category is visible (02 FR-2).
+- **AC-5 List, search, filters.** Given SA or IO opens `/admin/catalogue`, then products are listed 25 per page, by name (`lower(name), id`; C6). Each shows name, Tamil name, category, Active/Inactive, variant count (active/total), active price range (lowest–highest), stock status, the number of out-of-stock active variants, whether it is live (active, ≥ 1 active variant, category and parent active) and first active image. `q` (2–100 chars after trim; `%`, `_` and `\` match literally) matches the English or Tamil name or slug as a case-insensitive substring, or any SKU as a prefix. Filters: category (a top-level category includes its sub-categories), active/inactive, and stock status. A product's stock status is the best status among its active variants, or among all its variants when none is active. A product with no variants shows "No variants" and is left out when a stock filter is set. Filter state is in the URL.
+- **AC-6 Create.** Given SA submits a valid category, name (1–120), optional Tamil name, slug (≤ 80), description (≤ 5 000, plain text), specifications (≤ 20 ordered `{label 1–40, value 1–120}` pairs) and sort order, then one inactive product is created. A duplicate slug returns `SLUG_TAKEN` (field `slug`). An inactive category is allowed, and the form warns that the product stays hidden until the category is active.
+- **AC-7 Edit.** As AC-6 for every field, with `CONFLICT` on a stale form (AC-34). If the product has ever been visible, changing its slug shows a warning that old links will return 404. There are no redirects in 03a.
+- **AC-8 Activation rule.** Given a product with no active variant, when SA activates it, then the action returns `PRODUCT_NEEDS_ACTIVE_VARIANT`. The database enforces the same rule for every caller, and nothing changes. Given ≥ 1 active variant, then it activates and writes exactly one `product.activated` entry. It appears on the storefront when its category is visible (02 FR-2). No other condition blocks activation (D6): a missing image, an inactive category or parent, or zero stock are warnings only (AC-36).
 - **AC-9 Deactivate.** Deactivating is always allowed and writes one `product.deactivated` entry. `/products/<slug>` then returns 404 (HTML on the next request, API within 60 s).
 
 ### US-3 Variants and prices (SA edits; IO reads)
-- **AC-10 Add variant.** Given SA submits SKU (trimmed and upper-cased, then `^[A-Z0-9][A-Z0-9-]{1,39}$`, unique), label (1–60), optional Tamil label, price and MRP in rupees (`^\d{1,7}(\.\d{1,2})?$`), optional weight (1–1 000 000 g), low-stock threshold (0–100 000, default 5) and sort order. Then one **inactive** variant is stored. Money is stored as integer paise, parsed from the string with no floating point (`"49.5"` → `4950`). Postgres creates its inventory row (`on_hand 0, reserved 0`, 02 AC-17), and exactly one `product_variant.created` audit entry records the starting `price_paise`, `mrp_paise` and `is_active`. A duplicate SKU returns field error `sku`.
+- **AC-10 Add variant.** Given SA submits SKU (trimmed and upper-cased, then `^[A-Z0-9][A-Z0-9-]{1,39}$`, unique), label (1–60), optional Tamil label, price and MRP in rupees (commas are removed on the server first, so "1,799.50" is accepted with or without JavaScript; then `^\d{1,7}(\.\d{1,2})?$`), optional weight (1–1 000 000 g), low-stock threshold (0–100 000, default 5) and sort order. Then one **inactive** variant is stored. Money is stored as integer paise, parsed from the string with no floating point (`"49.5"` → `4950`). Postgres creates its inventory row (`on_hand 0, reserved 0`, 02 AC-17), and exactly one `product_variant.created` audit entry records the starting `price_paise`, `mrp_paise` and `is_active`. A duplicate SKU returns `SKU_TAKEN` (field `sku`).
 - **AC-11 Single price / MRP edit.** Given SA changes price and/or MRP, then exactly one `product_variant.updated` entry lists only the fields that changed, each as `{old, new}` in paise. Price ≤ 0, price > ₹10,00,000, or price > MRP is rejected inline (field `price` or `mrp`) and nothing changes. The rule is checked by Zod in the action and again by the existing database CHECKs: a request that skips Zod gets `23514` → `VALIDATION_FAILED` with the same field.
-- **AC-12 Non-audited edits.** Changing only label, Tamil label, SKU, weight, threshold or sort order writes **no** audit entry. It does update `updated_at` and `updated_by`.
-- **AC-13 Variant activate / deactivate.** Each toggle writes one `product_variant.updated` entry with `is_active {old, new}`. Deactivating the last active variant of an active product is allowed. The confirm step warns that the product will be hidden from the shop (02 FR-2 hides it). The product's `is_active` is left unchanged.
-- **AC-14 Recent changes.** Given SA opens a variant, then its latest 10 audit entries show: time, actor email (resolved from `profiles`) or "System", and old → new values formatted in rupees. IO does not see this panel, and its `audit_log` read returns 0 rows (01 RLS, unchanged).
+- **AC-12 Non-audited edits.** Changing only label, Tamil label, SKU (while not locked, AC-35), weight, threshold or sort order writes **no** audit entry. It does update `updated_at` and `updated_by`.
+- **AC-13 Variant activate / deactivate.** Each toggle writes one `product_variant.updated` entry with `is_active {old, new}`. Deactivating the last active variant of an active product is allowed. The confirm step warns that the product will be hidden from the shop (02 FR-2 hides it; AC-37). The product's `is_active` is left unchanged. A toggle carries `expectedUpdatedAt` (AC-34).
+- **AC-14 History (C13).** Given SA opens `/admin/catalogue/products/<id>/history`, then the product's entries (`entity_type = 'products'`, `entity_id` = product) and its variants' entries (`entity_type = 'product_variants'`, `details->>'product_id'` = product) show newest first (`created_at desc, id`), 20 per page. Each shows time, actor and old → new values in rupees, prefixed with the variant SKU for variant entries. Actor: the profile's email (SA reads all profiles, 01 RLS); "System" when `actor_id` is null and `source` ≠ `app`; "Former staff member" when `source = 'app'` but no profile matches. The category edit page shows that category's last 10 entries the same way. IO never sees either, and its `audit_log` read returns 0 rows (01 RLS, unchanged).
 
 ### US-4 Product images (SA only)
 - **AC-15 Upload.** Given SA picks a jpeg, png, webp or avif file of ≤ 5 MB and enters alt text (3–200), then:
@@ -55,7 +68,7 @@ All write ACs are `@writes` and run on throwaway stacks only (zero growth). Admi
   4. `attachImage` downloads the object on the server and checks its magic bytes against the type, its size (≤ 5 MB) and its dimensions (longest side 800–10 000 px, read on the server, never trusted from the browser).
   5. It inserts one active `product_images` row at the end of the sort order, with the measured `width` and `height`.
 - **AC-16 Rejections.** A disallowed type (including SVG, and a file whose extension does not match its content), an oversize file, an image too small or too large, or a 9th active image (`IMAGE_LIMIT`) is refused with a field error. If the object was already uploaded, `attachImage` removes it. No `product_images` row is written.
-- **AC-17 Manage.** SA can move an image up or down, edit its alt text (3–200), and deactivate or reactivate it. Reactivating counts toward the limit of 8. The storefront gallery shows active images only, in `sort_order` (02 AC-10, unchanged). No screen deletes an image row or object.
+- **AC-17 Manage.** SA can reorder images (AC-38), edit alt text (3–200), and hide (deactivate) or show (reactivate) an image; alt, hide and show carry `expectedUpdatedAt` (AC-34). Reactivating counts toward the limit of 8 and puts the image last (`sort_order` = current max + 10). The storefront gallery shows active images only, in `sort_order` (02 AC-10, unchanged). No screen deletes an image row or object.
 - **AC-18 Path ownership.** The database refuses (`IMAGE_PATH_MISMATCH`) any `product_images` row whose path starts with `products/` but whose second segment is not the row's `product_id`. `fixtures/*.svg` paths keep working.
 
 ### US-5 Activation and deletion rules (database-enforced)
@@ -63,14 +76,14 @@ All write ACs are `@writes` and run on throwaway stacks only (zero growth). Admi
 - **AC-20 No deletes.** No API role can delete a category, product or variant (02 grants unchanged). The 03a app has no delete path for images. The 02 SA delete grant and policy on `product_images` stay as they are, unused, so that 02 AC-28 and the 19 matrix stay unchanged.
 
 ### US-6 Receive stock (SA and IO)
-- **AC-21 Find and receive.** Given SA or IO opens `/admin/inventory`, then they can search variants (same `q` rules as AC-5) and see SKU, product, label, active state, on hand, reserved, available and stock status. Inactive variants are included, so stock can be received before launch. When they receive a quantity (1–100 000) with a note (3–200, helper text: "No customer details") and an optional supplier reference (`[A-Za-z0-9._:-]{1,100}`, stored as `receipt:<ref>`), then the action calls the existing `receive_stock` with the caller's JWT and `p_idempotency_key = 'admin-receive:<key>'`. `on_hand` goes up by the quantity, exactly one `receive` movement records `actor_id` = the caller, and the screen shows the new levels.
+- **AC-21 Find and receive.** Given SA or IO opens `/admin/inventory`, then they can search variants (AC-39) and see SKU, product, label, active state, on hand, reserved, available and stock status. Inactive variants are included, so stock can be received before launch. Receiving happens at `/admin/inventory/variants/<variantId>/receive` (C7). When they receive a quantity (1–100 000) with a note (3–200, helper text: "No customer details") and an optional supplier reference (`[A-Za-z0-9._:-]{1,100}`, stored as `receipt:<ref>`), then the action calls the existing `receive_stock` with the caller's JWT and `p_idempotency_key = 'admin-receive:<key>'`. `on_hand` goes up by the quantity, exactly one `receive` movement records `actor_id` = the caller, and the screen shows the new levels.
 - **AC-22 Idempotent.** Re-submitting the same form, through a double click, retry or Back + resubmit, with the same key and the same quantity writes nothing new. The same success shows again with a "Already recorded" hint (`replayed = true`). The same key with a different quantity returns `IDEMPOTENCY_CONFLICT`. After any sequence of receipts, `stock_ledger_drift()` returns 0 rows.
 - **AC-23 Errors.** `INVALID_QUANTITY` → field `quantity`. `INVALID_REASON` → `note`. `INVALID_REFERENCE` → `reference`. `VARIANT_UNAVAILABLE` → 404-style message. Nothing is written in any of these cases.
 
 ### US-7 Access control
 - **AC-24 Pages.** `/admin/catalogue/**` and `/admin/inventory/**`: SA ✓, IO ✓ (read-only on catalogue), FO, PC, PR and customer 403, anon redirected to sign-in. This matches the existing `e2e/helpers/role-matrix.ts` rows. Every page checks access on the server (`requireRole`). Hiding a link is never the control.
 - **AC-25 Writes refused on the server.** Every catalogue write action (create, edit, activate, price, image) refuses IO, FO, PC, PR and customer with `FORBIDDEN` and changes nothing. Receive refuses FO, PC, PR and customer. The database refuses independently: the 02 RLS, Storage policies and `receive_stock` role check are unchanged and are the real control. IO cannot create a signed upload URL (the Storage insert policy is SA only).
-- **AC-26 `admin_products`.** Catalogue staff (SA, IO) get rows. Every other signed-in user gets 0 rows. anon and service_role have no EXECUTE (42501). It never returns rows to a caller who cannot read the raw tables.
+- **AC-26 `admin_products` and `admin_stock_variants`.** For each: catalogue staff (SA, IO) get rows. Every other signed-in user gets 0 rows. anon and service_role have no EXECUTE (42501). It never returns rows to a caller who cannot read the raw tables.
 
 ### US-8 Catalogue audit
 - **AC-27 Exactly one entry per audited change.** One row update changes `price_paise`, `mrp_paise` or `is_active` of a variant, or `is_active` of a product or category: it writes exactly one `audit_log` row with `actor_id = auth.uid()` (null for service_role/database), the action from §4, `entity_type` (`product_variants` / `products` / `categories`), `entity_id`, and `details = {changes: {<field>: {old, new}}, source: 'app'|'service_role'|'database', …}`. A variant entry also carries `sku` and `product_id`. A product or category entry carries `slug`. An update that sets a field to the value it already has writes nothing. No other column change writes an entry. `audit_log` stays append-only and SA-read-only (01 AC-23/24 unchanged).
@@ -78,16 +91,26 @@ All write ACs are `@writes` and run on throwaway stacks only (zero growth). Admi
 ### US-9 Must not change (regression)
 - **AC-28 Storefront and API unchanged.** Every 02 test passes unchanged: routes, DTOs, FR-2 visibility, 60 s cache headers, no stock numbers or `low_stock_threshold` in public HTML/JSON (02 AC-13), and raw catalogue tables staff-only (02 **AC-35**). The four read functions keep their signatures, bodies and grants.
 - **AC-29 No-oversell unchanged.** The `reserved ≤ on_hand` CHECK, the write guard on `inventory_levels`, the append-only ledger, and the `reserve_stock` / `release_stock` / `stock_ledger_drift` grants (service_role only) are untouched. 03a adds no stock function.
-- **AC-30 Explicit grants.** `supabase/tests/19_api_grants.test.sql` gains exactly one function row, `admin_products(text, uuid, boolean, stock_status, integer, integer)` → `{authenticated}`. Every other row is unchanged. The new `private.*` functions grant nothing to any API role (19 check (e)).
+- **AC-30 Explicit grants.** `supabase/tests/19_api_grants.test.sql` gains exactly three function rows, each → `{authenticated}`: `admin_products(text, uuid, boolean, stock_status, integer, integer)`, `admin_stock_variants(text, stock_status, integer, integer)` and `reorder_product_images(uuid, uuid[], uuid[])` (plan 49 → 52, C11). Every other row is unchanged. The new `private.*` functions grant nothing to any API role (19 check (e)).
 - **AC-31 Zero growth.** Hosted runs only open the admin screens read-only, as the fixture SA and IO. They never create, edit, upload or receive. The nightly growth guard's counts, including `audit_log`, stay unchanged.
 
 ### US-10 Quality
-- **AC-32 Speed.** On the volume seed (perf job, throwaway stack), `admin_products` p95 is ≤ 150 ms in the database and the `/admin/catalogue` page p95 is ≤ 500 ms server time (TTFB, `next start`, SA session), including with `q` and with a stock filter.
-- **AC-33 360 px and accessibility.** Every 03a screen has no horizontal scroll at 360 px, and axe reports no serious or critical violations at 360 and 1280 px. Form errors are tied to their fields (`aria-describedby`). Confirm dialogs trap focus. The designer owns the screen detail.
+- **AC-32 Speed.** On the volume seed (perf job, throwaway stack), `admin_products` and `admin_stock_variants` p95 are each ≤ 150 ms in the database and the `/admin/catalogue` page p95 is ≤ 500 ms server time (TTFB, `next start`, SA session), including with `q` and with a stock filter.
+- **AC-33 360 px and accessibility.** Every 03a screen has no horizontal scroll at 360 px, and axe reports 0 violations at 360 and 1280 px (C10). Form errors are tied to their fields (`aria-describedby`). Confirm dialogs trap focus. The designer owns the screen detail.
+
+### US-11 UX decisions D6–D9 and conflict resolutions (added 2026-12-22; numbering appended)
+- **AC-34 Edit conflicts (D7).** Every update action (category, product, variant edit; every activate/deactivate toggle; image alt text, hide and show) carries `expectedUpdatedAt`, the row's `updated_at` exactly as read (ISO string with microseconds, never rounded). The service updates only `where id = … and updated_at = expectedUpdatedAt`. If 0 rows change, it re-reads the row: if the row already holds every submitted value, it returns success with `replayed: true` and writes nothing; otherwise it returns `CONFLICT` (409) with `details.current` = the row's current values in the form's field names (money as rupee strings), `details.updatedAt` and `details.updatedBy` = `{ email }` from `profiles`, or `null` when unknown. Nothing is written, so no audit entry. "Save my version" re-submits with `details.updatedAt` as the new `expectedUpdatedAt` and is audited like any edit. A missing or malformed `expectedUpdatedAt` is `VALIDATION_FAILED`.
+- **AC-35 SKU lock (D9).** Once a variant has any `stock_movements` row (its first receipt comes first), any UPDATE that changes its `sku` is refused by the database for **every** caller (`SKU_LOCKED`, field `sku`), and nothing changes. Other fields stay editable. Before the first movement the SKU is editable (AC-12). The variant read returns `hasStockHistory` so the form shows the SKU as locked text (Part B §5).
+- **AC-36 Activation readiness (D6).** The product detail read returns, computed on the server in the same round-trip: `activeVariantCount`, `activeImageCount`, `categoryActive`, `parentActive` (true when top level), `availableUnits` (sum of `on_hand − reserved` over active variants) and `visibility` ∈ `live` | `product_inactive` | `category_inactive` | `no_active_variant` (first that applies, in the order product, variant, category/parent). Only `activeVariantCount = 0` blocks activation (AC-8, `PRODUCT_NEEDS_ACTIVE_VARIANT`). No image, inactive category/parent and 0 available units are warnings in the checklist and confirm dialog, and the server accepts the activation.
+- **AC-37 Hiding live items (D8).** Deactivation of a category, product, variant or image is always allowed after a confirm step; the server never refuses it for impact. The server supplies the impact figures shown in the dialog: (a) category: number of **live** products it would hide (active, ≥ 1 active variant, in this category or, for a top-level category, in its sub-categories, with every category on the path active); (b) variant: `isLastActiveVariant` when it is the only active variant of an active product; (c) image: `isLastActiveImage` when it is the only active image of an active product. Figures are read when the dialog opens and are advisory: the toggle itself uses AC-34 only.
+- **AC-38 Image reorder (C8).** "Move up", "Move down" and "Make main image" each send the full active order the page showed and the new order to `reorder_product_images`. The function locks the product row, refuses with `CONFLICT` (DB `STALE_WRITE`) when the current active order differs, refuses `INVALID_IMAGE_ORDER` (→ `VALIDATION_FAILED`) unless the new order is a permutation of exactly the active images, then sets `sort_order` = position × 10 in one transaction. Hidden images keep their `sort_order`. Only SA may call it (`42501` → `FORBIDDEN` otherwise); RLS also applies (security invoker). No audit entry.
+- **AC-39 Inventory list (C9).** `/admin/inventory` lists variants 25 per page through `admin_stock_variants(q, stock, limit, offset)`. `q` follows AC-5 (product English/Tamil name substring, or SKU prefix). Order: exact SKU match first (when `q` is set), then out of stock, low stock, in stock, then `lower(product name)`, variant `sort_order`, id. Stock filter as AC-5. Variant stock status: available ≤ 0 → out of stock; ≤ `low_stock_threshold` → low stock; else in stock (same rule as `admin_products`). Inactive variants and products are included.
+- **AC-40 Category image replace and remove (Part C gap 3).** SA replaces the image by uploading a new one (AC-3 pipeline; `categories.image_path` is set to the new path), or removes it ("Remove image": `image_path` set to null). Both carry `expectedUpdatedAt` (AC-34). The old object stays in Storage (D2; cleanup later). No audit entry.
+- **AC-41 Titles (C4).** `/admin/catalogue` and `/admin/inventory` keep `{Section} · Sannidhi` (01). Every other 03a page title is `{Page} · Admin · Sannidhi`; product sub-pages are `{Product name} · {Details|Variants|Images|History} · Admin · Sannidhi`. Titles are unique per page.
 
 ## 2. Functional requirements
 - **FR-1 Layering.** Pages and server actions → domain services in `src/server/services/` → Supabase with the **caller's user-scoped client** (cookie JWT), so RLS, Storage policies and the `receive_stock` role check all apply. 03a uses no service-role key anywhere.
-- **FR-2 Admin reads.** Product list and inventory search go through `admin_products` (one call per page). Category tree, product detail, variants, images and stock levels are read from the raw tables through RLS (SA and IO read all rows, 02 AC-35). Price history is read from `audit_log` (SA only).
+- **FR-2 Admin reads.** The product list goes through `admin_products` and the inventory list through `admin_stock_variants` (one call per page each). Category tree (with product counts), product detail (variants, inventory levels, images, a `stock_movements` existence check per variant for AC-35, and the AC-36 readiness figures), the AC-37 impact figures and stock levels are read from the raw tables through RLS (SA and IO read all rows, 02 AC-35) in one embedded PostgREST select per page. History is read from `audit_log` joined to `profiles` emails (SA only, AC-14).
 - **FR-3 Write surface = server actions** (see §5.1 for why). One action module per area: `src/app/admin/catalogue/actions.ts` and `src/app/admin/inventory/actions.ts`. Every action:
   1. Calls `requireActionRole(section)` first, which throws `UNAUTHENTICATED` or `FORBIDDEN` as `AppError`.
   2. Validates with Zod.
@@ -95,11 +118,12 @@ All write ACs are `@writes` and run on throwaway stacks only (zero growth). Admi
   4. Returns `ActionResult<T>` (§5.2) and never throws to the client.
   5. Calls `revalidatePath` on the affected `/admin` paths only.
 - **FR-4 Idempotency.** Each create form and receive form carries a hidden `idempotencyKey` (UUID v4, made on the server when the form renders, validated by the existing `IdempotencyKey` schema). Creates derive the row id as `uuidV5(namespace, userId + ':' + key)`. A retry then hits the primary key (`23505` on `<table>_pkey`). The service re-reads that row: if it matches the submitted values it returns it with `replayed: true`; otherwise it returns `IDEMPOTENCY_CONFLICT`. Receives pass the key to `receive_stock`. Updates are idempotent by nature, with optimistic concurrency (FR-5).
-- **FR-5 Optimistic concurrency.** Edit and toggle forms carry `expectedUpdatedAt`. The service runs `update … where id = $1 and updated_at = $2`. If 0 rows change, it re-reads: if the row already holds the requested values it returns success (`replayed: true`); otherwise it returns `STALE_WRITE` (409) and changes nothing.
+- **FR-5 Optimistic concurrency (D7, AC-34).** Every update and toggle carries `expectedUpdatedAt`. The service runs `update … where id = $1 and updated_at = $2` (PostgREST `.eq('updated_at', expected)`; `set_row_meta` sets `updated_at = now()` on every update, so any committed change moves it). If 0 rows change, it re-reads: if the row already holds the requested values it returns success (`replayed: true`); otherwise it returns `CONFLICT` (409) with the current values, `updatedAt` and `updatedBy` email, and changes nothing. Image order uses the same idea with the whole active order as the token (AC-38). Receipts need no token (they add under a row lock).
 - **FR-6 Money.** UI shows rupees and the action accepts rupee strings. `src/lib/catalogue/rupees.ts` converts by string parsing to integer paise, and services and the database only ever see paise. Display reuses 02 `formatPaise`.
-- **FR-7 Activation rules** (database, §4): new rows are inactive for app callers; a product needs an active variant to be activated; at most 8 active images per product; an image path must belong to its product. Nothing is ever deleted.
+- **FR-7 Activation and integrity rules** (database, §4): new rows are inactive for app callers; a product needs an active variant to be activated; at most 8 active images per product; an image path must belong to its product (and a category image path to its category); a SKU is locked once its variant has stock movements (D9). Nothing is ever deleted.
 - **FR-8 Image pipeline** as in AC-15, AC-16 and §5.4. Uploads never pass through a Next.js request body, because Vercel functions cap request bodies at 4.5 MB, below the 5 MB image limit. Uploaded files are not resized or re-encoded in 03a (08 owns optimisation). The storefront keeps using `next/image` with the existing `remotePatterns`.
 - **FR-9 IO read-only.** The page reads the caller's roles once (`getMyRoles`) and renders edit controls only for SA. That is presentation only: FR-3 and the database decide.
+- **FR-11 Error mapping for actions.** `toActionError` in `src/app/admin/_shared/action-result.ts` maps known constraint names and P0001 messages first (§3 table), then falls back to the shared `src/server/http/errors.ts` mapping. The 02 `/api/v1` mapping is unchanged.
 - **FR-10 Copy.** All admin copy is under `messages.adminCatalogue.*` and `messages.inventory.*` in `src/lib/i18n/messages/en.ts`. Raw database or Storage text is never shown.
 
 ## 3. Non-functional requirements
@@ -114,31 +138,35 @@ All write ACs are `@writes` and run on throwaway stacks only (zero growth). Admi
 **Errors** (01 shape, mapped in `src/server/http/errors.ts`)
 | Source | Code | HTTP-equivalent | Field |
 |---|---|---|---|
-| `23505` `categories_slug_key` / `products_slug_key` | CONFLICT | 409 | `slug` |
-| `23505` `product_variants_sku_key` | CONFLICT | 409 | `sku` |
+| `23505` `categories_slug_key` / `products_slug_key` | SLUG_TAKEN | 409 | `slug` |
+| `23505` `product_variants_sku_key` | SKU_TAKEN | 409 | `sku` |
 | `23505` `<table>_pkey` (idempotent create) | handled in the service (FR-4) | — | — |
 | `23514` `product_variants_price_le_mrp` / `…_price_paise_check` | VALIDATION_FAILED | 400 | `mrp` / `price` |
 | P0001 `NEW_ROW_INACTIVE` | VALIDATION_FAILED | 400 | — |
 | P0001 `PRODUCT_NEEDS_ACTIVE_VARIANT` | PRODUCT_NEEDS_ACTIVE_VARIANT | 409 | — |
+| P0001 `SKU_LOCKED` | SKU_LOCKED | 409 | `sku` |
 | P0001 `IMAGE_LIMIT` | IMAGE_LIMIT | 409 | `file` |
 | P0001 `IMAGE_PATH_MISMATCH` | VALIDATION_FAILED | 400 | — |
+| P0001 `INVALID_IMAGE_ORDER` | VALIDATION_FAILED | 400 | — |
+| P0001 `STALE_WRITE` (image order) and FR-5 0-row update | CONFLICT (with `details.current`, AC-34) | 409 | — |
+| `42501` from `reorder_product_images` / RLS / Storage | FORBIDDEN | 403 | — |
 | server image checks | IMAGE_INVALID | 400 | `file` |
-| FR-5 | STALE_WRITE | 409 | — |
 | P0001 `CATEGORY_DEPTH`, stock errors | as 02 | as 02 | `parentId` / receive fields |
 Constraint-name matching extends the existing `CATALOGUE_CONSTRAINT` path. Unknown errors stay `INTERNAL` with a request id, and only the SQLSTATE is logged.
 
-**Performance:** AC-32. Each admin page makes ≤ 3 database round-trips, with no N+1 (variants, images and levels are embedded in one PostgREST select for the product detail page).
+**Performance:** AC-32. Each admin page makes ≤ 3 database round-trips, with no N+1 (variants, levels, images, movement-existence and readiness figures are embedded in one PostgREST select for the product detail page). History filters `audit_log` by `entity_type`/`entity_id` and `details->>'product_id'`; at 03a volumes a scan is fine [Likely]; an expression index is deferred to 08 if needed.
 
 **Accessibility:** WCAG 2.2 AA at 360 px (AC-33). The designer owns layout and states.
 
 **Data and privacy:** no personal data is added. `stock_movements.reason` and the reference are staff text, with helper text warning against customer details (NFR-D2 from 02). `audit_log.details` holds catalogue values only. Fixtures use invented products, `.test` users and generated images.
 
 ## 4. Data model changes
-Schema lock: 03a. One migration and one rollback. No new tables, columns, enum values or stock functions. After applying locally, run `npm run db:types` and commit `src/types/database.ts`. Pushing to dev is a manual step that needs Raja's OK. Until then, the nightly drift check reports it.
+Schema lock: 03a. One migration and one rollback. No new tables, columns, indexes, enum values or stock functions; three new public functions (two definer reads, one invoker write) and six private trigger functions. After applying locally, run `npm run db:types` and commit `src/types/database.ts`. Pushing to dev is a manual step that needs Raja's OK. Until then, the nightly drift check reports it.
 
 ### Migration — `supabase/migrations/20261223000100_admin_catalogue.sql`
 ```sql
--- 03a-admin-catalogue · activation rules, image guard, catalogue audit triggers, admin product list.
+-- 03a-admin-catalogue · activation rules, image guards, SKU lock, catalogue audit triggers,
+-- admin product and stock lists, atomic image reorder.
 -- No new tables, columns, enum values or stock functions. Explicit grants (decision 2026-12-22): every new
 -- function is revoked from public, anon, authenticated, service_role before any grant.
 -- Rollback (manual only): supabase/rollbacks/20261223000100_admin_catalogue.down.sql
@@ -191,6 +219,34 @@ begin
 end $$;
 create trigger product_images_guard before insert or update of storage_path, product_id, is_active
   on public.product_images for each row execute function private.product_images_guard();
+
+-- ===== 3b. category image path belongs to the category (AC-3, AC-40) =====
+create function private.categories_image_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.image_path like 'categories/%' and split_part(new.image_path, '/', 2) <> new.id::text then
+    raise exception 'IMAGE_PATH_MISMATCH' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+create trigger categories_image_guard before insert or update of image_path on public.categories
+  for each row when (new.image_path is not null)
+  execute function private.categories_image_guard();
+
+-- ===== 3c. SKU locked once the variant has any stock movement (D9, AC-35); applies to every caller =====
+create function private.product_variants_sku_lock() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  -- no extra lock: a SKU change (unique column) locks the variant row FOR UPDATE before this trigger runs,
+  -- and inserting a stock_movements row takes FOR KEY SHARE on the same row (FK), so they serialise
+  if exists (select 1 from public.stock_movements m where m.variant_id = old.id) then
+    raise exception 'SKU_LOCKED' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+create trigger product_variants_sku_lock before update of sku on public.product_variants
+  for each row when (old.sku is distinct from new.sku)
+  execute function private.product_variants_sku_lock();
 
 -- ===== 4. catalogue audit (AC-10, AC-11, AC-13, AC-27); same source rule as 01 audit_staff_role_change =====
 create function private.audit_catalogue_change() returns trigger
@@ -249,19 +305,20 @@ create trigger categories_audit_active after update of is_active on public.categ
   for each row when (old.is_active is distinct from new.is_active)
   execute function private.audit_catalogue_change();
 
--- ===== 5. admin product list (AC-5, AC-26, AC-32): definer, gated on catalogue staff, 0 rows otherwise =====
+-- ===== 5. admin product list (AC-5, AC-26, AC-32, AC-36 list form; C6): definer, catalogue staff only, 0 rows otherwise =====
 create function public.admin_products(p_q text default null, p_category_id uuid default null,
                                       p_active boolean default null, p_stock public.stock_status default null,
-                                      p_limit integer default 50, p_offset integer default 0)
+                                      p_limit integer default 25, p_offset integer default 0)
 returns table (product_id uuid, product_slug text, product_name text, product_name_ta text,
-               category_id uuid, category_name text, is_active boolean,
-               variant_count integer, active_variant_count integer, min_price_paise bigint,
+               category_id uuid, category_name text, category_visible boolean, is_active boolean,
+               variant_count integer, active_variant_count integer, out_of_stock_variant_count integer,
+               min_price_paise bigint, max_price_paise bigint,
                stock_status public.stock_status, image_path text, updated_at timestamptz, total_count bigint)
 language sql stable security definer set search_path = '' as $$
   with params as (
     select case when nullif(btrim(coalesce(p_q, '')), '') is null then null
                 else replace(replace(replace(left(btrim(p_q), 100), '\', '\\'), '%', '\%'), '_', '\_') end as q,
-           least(greatest(coalesce(p_limit, 50), 1), 100) as lim,
+           least(greatest(coalesce(p_limit, 25), 1), 100) as lim,
            least(greatest(coalesce(p_offset, 0), 0), 10000) as off
   ), v as (
     select pv.product_id, pv.is_active, pv.price_paise,
@@ -271,18 +328,22 @@ language sql stable security definer set search_path = '' as $$
     join public.inventory_levels il on il.variant_id = pv.id
   ), agg as (
     select v.product_id, count(*)::int as vc, (count(*) filter (where v.is_active))::int as avc,
+           (count(*) filter (where v.is_active and v.rnk = 2))::int as oosc,
            min(v.price_paise) filter (where v.is_active) as minp,
+           max(v.price_paise) filter (where v.is_active) as maxp,
            coalesce(min(v.rnk) filter (where v.is_active), min(v.rnk)) as rnk
     from v group by v.product_id
   ), r as (
-    select p.id, p.slug, p.name, p.name_ta, p.category_id, c.name as cname, p.is_active,
-           coalesce(a.vc, 0) as vc, coalesce(a.avc, 0) as avc, a.minp,
+    select p.id, p.slug, p.name, p.name_ta, p.category_id, c.name as cname,
+           (c.is_active and coalesce(pc.is_active, true)) as cvis, p.is_active,
+           coalesce(a.vc, 0) as vc, coalesce(a.avc, 0) as avc, coalesce(a.oosc, 0) as oosc, a.minp, a.maxp,
            (case a.rnk when 0 then 'in_stock' when 1 then 'low_stock' when 2 then 'out_of_stock' end)::public.stock_status as st,
            (select i.storage_path::text from public.product_images i
              where i.product_id = p.id and i.is_active order by i.sort_order, i.id limit 1) as img,
            p.updated_at
     from public.products p
     join public.categories c on c.id = p.category_id
+    left join public.categories pc on pc.id = c.parent_id
     left join agg a on a.product_id = p.id
     cross join params x
     where (select public.is_catalogue_staff())
@@ -295,21 +356,99 @@ language sql stable security definer set search_path = '' as $$
            or exists (select 1 from public.product_variants s
                       where s.product_id = p.id and s.sku like upper(x.q) || '%' escape '\'))
   )
-  select r.id, r.slug, r.name, r.name_ta, r.category_id, r.cname, r.is_active, r.vc, r.avc, r.minp,
-         r.st, r.img, r.updated_at, count(*) over ()
+  select r.id, r.slug, r.name, r.name_ta, r.category_id, r.cname, r.cvis, r.is_active, r.vc, r.avc, r.oosc,
+         r.minp, r.maxp, r.st, r.img, r.updated_at, count(*) over ()
   from r
   where p_stock is null or r.st = p_stock
-  order by r.updated_at desc, r.id
+  order by lower(r.name), r.id
   limit (select lim from params) offset (select off from params)
 $$;
 
+-- ===== 6. admin stock list (AC-21, AC-26, AC-39; C9): definer, catalogue staff only, 0 rows otherwise =====
+create function public.admin_stock_variants(p_q text default null, p_stock public.stock_status default null,
+                                            p_limit integer default 25, p_offset integer default 0)
+returns table (variant_id uuid, sku text, label text, label_ta text, variant_is_active boolean,
+               product_id uuid, product_name text, product_name_ta text, product_is_active boolean,
+               on_hand integer, reserved integer, available integer, low_stock_threshold integer,
+               stock_status public.stock_status, total_count bigint)
+language sql stable security definer set search_path = '' as $$
+  with params as (
+    select case when nullif(btrim(coalesce(p_q, '')), '') is null then null
+                else replace(replace(replace(left(btrim(p_q), 100), '\', '\\'), '%', '\%'), '_', '\_') end as q,
+           upper(btrim(coalesce(p_q, ''))) as exact_sku,
+           least(greatest(coalesce(p_limit, 25), 1), 100) as lim,
+           least(greatest(coalesce(p_offset, 0), 0), 10000) as off
+  ), r as (
+    select pv.id, pv.sku, pv.label, pv.label_ta, pv.is_active as v_active,
+           p.id as pid, p.name, p.name_ta, p.is_active as p_active,
+           il.on_hand, il.reserved, il.on_hand - il.reserved as avail, pv.low_stock_threshold as thr,
+           case when il.on_hand - il.reserved <= 0 then 2
+                when il.on_hand - il.reserved <= pv.low_stock_threshold then 1 else 0 end as rnk,
+           (x.q is not null and pv.sku = x.exact_sku) as exact, pv.sort_order
+    from public.product_variants pv
+    join public.inventory_levels il on il.variant_id = pv.id
+    join public.products p on p.id = pv.product_id
+    cross join params x
+    where (select public.is_catalogue_staff())
+      and (x.q is null
+           or pv.sku like upper(x.q) || '%' escape '\'
+           or p.name ilike '%' || x.q || '%' escape '\'
+           or p.name_ta ilike '%' || x.q || '%' escape '\')
+  )
+  select r.id, r.sku, r.label, r.label_ta, r.v_active, r.pid, r.name, r.name_ta, r.p_active,
+         r.on_hand, r.reserved, r.avail, r.thr,
+         (case r.rnk when 0 then 'in_stock' when 1 then 'low_stock' else 'out_of_stock' end)::public.stock_status,
+         count(*) over ()
+  from r
+  where p_stock is null
+     or r.rnk = case p_stock when 'in_stock' then 0 when 'low_stock' then 1 else 2 end
+  order by r.exact desc, r.rnk desc, lower(r.name), r.sort_order, r.id
+  limit (select lim from params) offset (select off from params)
+$$;
+
+-- ===== 7. atomic image reorder (AC-38; C8): security INVOKER, so RLS and the SA update policy still apply =====
+create function public.reorder_product_images(p_product_id uuid, p_expected_ids uuid[], p_new_ids uuid[])
+returns void
+language plpgsql security invoker set search_path = '' as $$
+declare
+  v_current uuid[];
+begin
+  if not (select public.has_role('store_admin')) then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
+  -- same lock the image guard takes, so a concurrent attach or show and a reorder serialise
+  perform 1 from public.products p where p.id = p_product_id for no key update;
+  if not found then
+    raise exception 'PRODUCT_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  select coalesce(array_agg(i.id order by i.sort_order, i.id), '{}'::uuid[]) into v_current
+  from public.product_images i where i.product_id = p_product_id and i.is_active;
+  if v_current is distinct from coalesce(p_expected_ids, '{}'::uuid[]) then
+    raise exception 'STALE_WRITE' using errcode = 'P0001';
+  end if;
+  if coalesce(cardinality(p_new_ids), 0) <> cardinality(v_current)
+     or (select count(distinct x) from unnest(p_new_ids) x) <> cardinality(v_current)
+     or exists (select unnest(p_new_ids) except select unnest(v_current)) then
+    raise exception 'INVALID_IMAGE_ORDER' using errcode = 'P0001';
+  end if;
+  update public.product_images i
+     set sort_order = (o.ord * 10)::integer
+    from unnest(p_new_ids) with ordinality as o(id, ord)
+   where i.id = o.id and i.sort_order is distinct from (o.ord * 10)::integer;
+end $$;
+
 -- ===== privileges =====
-revoke all on function public.admin_products(text, uuid, boolean, public.stock_status, integer, integer)
+revoke all on function public.admin_products(text, uuid, boolean, public.stock_status, integer, integer),
+  public.admin_stock_variants(text, public.stock_status, integer, integer),
+  public.reorder_product_images(uuid, uuid[], uuid[])
   from public, anon, authenticated, service_role;
-grant execute on function public.admin_products(text, uuid, boolean, public.stock_status, integer, integer)
+grant execute on function public.admin_products(text, uuid, boolean, public.stock_status, integer, integer),
+  public.admin_stock_variants(text, public.stock_status, integer, integer),
+  public.reorder_product_images(uuid, uuid[], uuid[])
   to authenticated;
 revoke all on function private.catalogue_insert_inactive(), private.products_activation_guard(),
-  private.product_images_guard(), private.audit_catalogue_change()
+  private.product_images_guard(), private.categories_image_guard(), private.product_variants_sku_lock(),
+  private.audit_catalogue_change()
   from public, anon, authenticated, service_role;
 -- trigger functions: no grant (EXECUTE is checked at CREATE TRIGGER, not when the trigger fires)
 -- tables: no privilege change (02 + 20261222000100 matrix stands; 19_api_grants rows unchanged)
@@ -320,21 +459,30 @@ Notes for the builder:
 - The seed (`supabase/seed.sql`, `on conflict (id) do nothing`) now writes one `product_variant.created` entry per fixture variant on a fresh stack. Re-runs write nothing, because skipped rows fire no AFTER INSERT trigger. The volume seed writes ~5 000 entries on throwaway stacks only (≈ +1 s, inside 02 AC-30's 60 s). Dev was seeded earlier, so its fixture variants have no `created` entry. That is expected.
 - The 02 fixture product `fx-no-active-variant` and test rows like `tst-p13-novar` are inserted active by `postgres`. That stays legal: guard 2 fires only on an inactive → active UPDATE, and guard 1 skips non-app callers. [Likely] No existing test updates a product from inactive to active without an active variant (grep of `supabase/tests`, `tests/`, `e2e/` found none).
 - `language sql` with `security definer` and a `where (select public.is_catalogue_staff())` gate gives non-staff 0 rows instead of an error, the same result RLS gives. `public.stock_status` already exists (02 migration 2).
+- `reorder_product_images` is security **invoker**: it runs with SA's privileges, so the 02 `product_images_update_admin` policy and table grants apply, and the `has_role` check only gives a clean `42501` first. `select … for no key update` on `products` needs UPDATE privilege and passes the SA update policy [Certain: table-level UPDATE grant to authenticated, 20261222000100]. Moved rows get a new `updated_at` from `set_row_meta`.
+- SKU lock (3c) fires for every caller, including `postgres` and `service_role`. [Likely] No existing test or seed changes a SKU after a receipt (grep of `supabase/tests`, `tests/`, `e2e/` for SKU updates found none; seeds use `on conflict do nothing`). Race with a first receipt: changing `sku` (a unique, so key, column) locks the variant row `FOR UPDATE` before BEFORE-row triggers fire, and the receipt's `stock_movements` insert needs `FOR KEY SHARE` on that row for its FK, so the two serialise; the trigger's query sees a movement committed while it waited (READ COMMITTED, fresh snapshot per statement in a volatile trigger) [Likely]. No extra lock is taken, which avoids a lock-order cycle with `receive_stock` (level row, then variant key-share). Part C's DBM concurrency file should race the two, ×5.
+- Category image guard (3b) skips `fixtures/*.svg` paths, like 3.
+- Grants on the 02 tables are unchanged. Removing a category image is an ordinary `update categories set image_path = null` under the SA policy.
 
 ### Rollback — `supabase/rollbacks/20261223000100_admin_catalogue.down.sql` (by hand only; dev only with Raja's OK)
 ```sql
 begin;
+drop function if exists public.reorder_product_images(uuid, uuid[], uuid[]);
+drop function if exists public.admin_stock_variants(text, public.stock_status, integer, integer);
 drop function if exists public.admin_products(text, uuid, boolean, public.stock_status, integer, integer);
 drop trigger if exists categories_audit_active on public.categories;
 drop trigger if exists products_audit_active on public.products;
 drop trigger if exists product_variants_audit_update on public.product_variants;
 drop trigger if exists product_variants_audit_insert on public.product_variants;
+drop trigger if exists product_variants_sku_lock on public.product_variants;
+drop trigger if exists categories_image_guard on public.categories;
 drop trigger if exists product_images_guard on public.product_images;
 drop trigger if exists products_activation_guard on public.products;
 drop trigger if exists product_variants_insert_inactive on public.product_variants;
 drop trigger if exists products_insert_inactive on public.products;
 drop trigger if exists categories_insert_inactive on public.categories;
-drop function if exists private.audit_catalogue_change(), private.product_images_guard(),
+drop function if exists private.audit_catalogue_change(), private.product_variants_sku_lock(),
+  private.categories_image_guard(), private.product_images_guard(),
   private.products_activation_guard(), private.catalogue_insert_inactive();
 commit;
 -- audit_log rows written by 03a stay (append-only by design). Storage objects uploaded through 03a stay.
@@ -354,11 +502,14 @@ Idempotency-Key becomes a hidden form field with the same format and meaning (FR
 ### 5.2 Types and validation
 ```ts
 // src/app/admin/_shared/action-result.ts
-export type ActionError = { code: string; message: string; fieldErrors?: Record<string, string[]> };
+export type ActionError = { code: string; message: string; fieldErrors?: Record<string, string[]>; details?: unknown };
+export type ConflictDetails<T> = { current: T; updatedAt: string; updatedBy: { email: string } | null };   // code 'CONFLICT' (AC-34)
+export function toActionError(e: unknown): ActionError;   // FR-11
 export type ActionResult<T> = { ok: true; data: T; replayed?: boolean; message?: string } | { ok?: never; error: ActionError };
 
 // src/lib/validation/admin-catalogue.ts (zod v4; reuses Slug, IdempotencyKey)
-export const Rupees = z.string().trim().regex(/^\d{1,7}(\.\d{1,2})?$/);          // → paise via rupeesToPaise
+export const Rupees = z.string().trim().transform(s => s.replaceAll(',', ''))
+  .pipe(z.string().regex(/^\d{1,7}(\.\d{1,2})?$/));                              // "1,799.50" ok; → paise via rupeesToPaise
 export const Sku = z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,39}$/);
 export const SpecList = z.array(z.object({ label: z.string().trim().min(1).max(40), value: z.string().trim().min(1).max(120) })).max(20);
 export const CategoryInput = z.object({ name: z.string().trim().min(1).max(80), nameTa: z.string().trim().min(1).max(80).nullable(),
@@ -376,7 +527,11 @@ export const AltText = z.string().trim().min(3).max(200);
 export const ReceiveInput = z.object({ variantId: z.uuid(), quantity: z.coerce.number().int().min(1).max(100_000),
   note: z.string().trim().min(3).max(200), reference: z.string().trim().regex(/^[A-Za-z0-9._:-]{1,100}$/).nullable(),
   idempotencyKey: IdempotencyKey }).strict();
-// every edit/toggle input also carries expectedUpdatedAt: z.iso.datetime({ offset: true })
+export const ExpectedUpdatedAt = z.iso.datetime({ offset: true });   // every edit, toggle, alt/hide/show, category image change (AC-34)
+export const ImageReorder = z.object({ productId: z.uuid(), expectedIds: z.array(z.uuid()).max(8),
+  newIds: z.array(z.uuid()).max(8) }).strict();                       // AC-38
+export const StockListQuery = z.object({ q: z.string().trim().min(2).max(100).optional(),
+  stock: z.enum(['in_stock','low_stock','out_of_stock']).optional(), page: z.coerce.number().int().min(1).max(401).optional() });
 ```
 
 ### 5.3 Services (all `import 'server-only'`, take `Db` so unit tests pass a fake)
@@ -384,37 +539,45 @@ export const ReceiveInput = z.object({ variantId: z.uuid(), quantity: z.coerce.n
 // src/server/services/admin-catalogue.ts
 listCategoryTreeAdmin(db): Promise<AdminCategoryNode[]>
 createCategory(db, userId, input, key) / updateCategory(db, id, input, expectedUpdatedAt) / setCategoryActive(db, id, active, expectedUpdatedAt)
-listProductsAdmin(db, query): Promise<{ items: AdminProductRow[]; total: number }>   // rpc admin_products
-getProductAdmin(db, id): Promise<AdminProductDetail | null>                          // one select embedding variants, inventory_levels, images
-createProduct / updateProduct / setProductActive                                     // same pattern
+setCategoryImage(db, id, path | null, expectedUpdatedAt)                             // AC-40 (null = remove)
+categoryImpact(db, id): Promise<{ liveProducts: number }>                            // AC-37 (a)
+listProductsAdmin(db, query): Promise<{ items: AdminProductRow[]; total: number }>   // rpc admin_products, 25/page
+getProductAdmin(db, id): Promise<AdminProductDetail | null>                          // one select embedding variants, inventory_levels,
+                                                                                     // images, stock_movements(count) per variant;
+                                                                                     // adds readiness + visibility (AC-36), hasStockHistory (AC-35),
+                                                                                     // isLastActiveVariant / isLastActiveImage (AC-37)
+createProduct / updateProduct / setProductActive                                     // same pattern; updates → CONFLICT per FR-5
 createVariant / updateVariant / setVariantActive
-variantHistory(db, variantId, limit = 10): Promise<PriceHistoryEntry[]>              // audit_log + profiles(email); SA only by RLS
+productHistory(db, productId, page): Promise<{ items: HistoryEntry[]; total: number }>   // AC-14, 20/page; SA only by RLS
+categoryHistory(db, categoryId, limit = 10): Promise<HistoryEntry[]>
 // src/server/services/admin-images.ts
 createImageUpload(db, userId, req): Promise<{ imageId; path; token }>   // count check, storage.createSignedUploadUrl(path) (upsert false)
 attachImage(db, { productId, imageId, ext, altText }): Promise<AdminImage>   // download, sniff, measure, insert; on reject storage.remove([path])
-updateImage(db, id, { altText?, isActive? }, expectedUpdatedAt) / moveImage(db, id, 'up' | 'down')   // swap sort_order with neighbour (2 updates)
+updateImage(db, id, { altText?, isActive? }, expectedUpdatedAt)   // show = isActive true + sort_order max+10
+moveImage(db, productId, imageId, 'up' | 'down' | 'main', expectedIds): Promise<AdminImage[]>   // rpc reorder_product_images (AC-38)
 // category image: same create/attach pair with kind 'category' → categories.image_path
 // src/server/services/stock.ts
-searchVariantsForStock(db, q, page): Promise<StockRow[]>      // product_variants + inventory_levels + products(name)
+searchVariantsForStock(db, { q, stock, page }): Promise<{ items: StockRow[]; total: number }>   // rpc admin_stock_variants (AC-39)
 receiveStock(db, input): Promise<{ onHand; reserved; available; replayed }>   // rpc receive_stock(…, 'receipt:'+ref, 'admin-receive:'+key)
 // src/server/http/idempotency.ts
 idFromKey(userId: string, key: string): string   // RFC 9562 UUIDv5 (SHA-1, node:crypto), fixed namespace constant
 // src/lib/catalogue/rupees.ts (pure)
 rupeesToPaise(s: string): number; paiseToRupeesInput(p: number): string
-// src/lib/auth/permissions.ts: add sections 'write.catalogue' → ['store_admin'], 'write.stock' → ['store_admin','inventory_operator'];
-// src/server/auth/session.ts: requireActionRole(section) throws AppError 401/403 (same path as 'api.*' sections)
+// src/lib/auth/permissions.ts: NEW separate map (C12; SECTION_ROLES and PAGE_SECTIONS unchanged):
+//   export const ACTION_ROLES = { 'write.catalogue': ['store_admin'], 'write.stock': ['store_admin','inventory_operator'] } as const;
+// src/server/auth/session.ts: requireActionRole(action: keyof typeof ACTION_ROLES) throws AppError 401/403
 ```
 Image sniffing and measurement use the `image-size` package (2.4.0 per `npm view` on 2026-12-22, exact pin; reads jpeg/png/webp/avif headers from the buffer). Magic bytes are checked in `src/server/images/sniff.ts`: JPEG `FF D8 FF`, PNG `89 50 4E 47`, WebP `RIFF….WEBP`, and AVIF `ftyp` with brand `avif`/`avis`.
 
-### 5.4 Screens and routes (proposal; designer owns detail in Part B)
-`/admin/catalogue` (product list) · `/admin/catalogue/categories` · `/admin/catalogue/products/new` · `/admin/catalogue/products/[id]` (details, variants, images; variant edit in a panel or at `/variants/[variantId]`) · `/admin/inventory` (variant search and stock levels) · `/admin/inventory/[variantId]/receive`. The h1 and `<title>` of `/admin/catalogue` and `/admin/inventory` stay `messages.admin.sections.*`, so the 01 shell, title and role-revoked tests keep passing.
+### 5.4 Screens and routes (Part B §1 is the route map)
+Routes are exactly Part B §1, including `/admin/catalogue/products/<id>/{variants,images,history}`, `/admin/catalogue/categories/<id>` and `/admin/inventory/variants/<variantId>/receive` (C7). The h1 of `/admin/catalogue` and `/admin/inventory` stays `messages.admin.sections.*` and titles follow AC-41 (C4), so the 01 shell, title and role-revoked tests keep passing.
 
 ## 6. Backward compatibility
 - **Storefront and public API:** no change to routes, DTOs, read functions, grants or cache headers (AC-28). Admin edits reach the storefront through the same tables. HTML updates on the next request, and the API within 60 s (02 decision).
 - **Frozen prices (principle 4):** 03a edits change only the current variant price. No order data exists yet, and 05 must copy price and MRP into its order lines at checkout. The audit trail records every change for support.
 - **02 decisions kept:** deactivate, never delete. Catalogue writes are SA only and IO only touches stock. Raw tables are staff-only. Stock changes only through locked functions.
 - **Partly reversed:** "no Storage in CI" (02 §8 item 6), and only if Raja picks D4(a). Fixtures stay committed SVGs either way.
-- **Tests:** every 01, 02 and hotfix test stays unchanged except the two approved updates: D5 (`admin-shell.spec.ts` "Coming soon" list) and AC-30 (one new row in `19_api_grants`, a contract the file itself requires). `13_catalogue_rls_matrix` and `16_catalogue_storage` are unchanged.
+- **Tests:** every 01, 02 and hotfix test stays unchanged except: D5 (`admin-shell.spec.ts` "Coming soon" list), AC-30 (three new rows in `19_api_grants`, a contract the file itself requires, C11) and the two additive CI assertion files in Part C §6 items 4–5. `permissions.test.ts` stays unchanged (C12). `13_catalogue_rls_matrix` and `16_catalogue_storage` are unchanged.
 
 ## 7. Environments, CI and Storage
 - **No new env vars, no service-role key** in app code.
@@ -429,7 +592,10 @@ Image sniffing and measurement use the `image-size` package (2.4.0 per `npm view
 3. **Catalogue audit:** `private` SECURITY DEFINER triggers write `audit_log` for variant price, MRP and active changes, variant creation, and product and category activation. Price history = `audit_log` (D1).
 4. **Activation rules in Postgres:** app inserts start inactive, a product needs an active variant to be activated, at most 8 active images per product, and an image path must match its product.
 5. **Storage on throwaway e2e stacks (D4 a).** Reverses part of the 2026-12-21 decision "test fixtures are committed SVGs; no Storage in CI". Trade-offs: (a) tests the riskiest new path for real (signed upload, bucket MIME and size limits that 02 could only check on hosted, Storage RLS through the API, CSP). It costs about 30–60 s more e2e startup and one more container that can fail to start. (b) is faster and simpler, but upload would first run for real on dev in Raja's checklist, and the bucket limits would stay untested before dev. Option (b) would still unit-test the validation branches with a fake Storage client; under (a) those unit tests exist as well.
-6. **`admin_products` definer read function**, gated on `is_catalogue_staff()`, so the admin list gets one consistent stock-status rule and one round-trip.
+6. **`admin_products` and `admin_stock_variants` definer read functions**, gated on `is_catalogue_staff()`, so admin lists get one consistent stock-status rule, server-side sort and filter by stock status, and one round-trip.
+8. **Optimistic concurrency is the rule for every admin edit** (D7): `expectedUpdatedAt` token; `CONFLICT` returns the current values. Ordered collections use the whole order as the token through an invoker function (`reorder_product_images`).
+9. **SKU locked after the first stock movement** (D9), enforced by a trigger for every caller.
+10. **Admin action roles** live in a separate `ACTION_ROLES` map, apart from page sections.
 7. **New dependency** `image-size` 2.4.0 (server only).
 
 ## 9. Risks & areas of concern
@@ -438,11 +604,14 @@ Image sniffing and measurement use the `image-size` package (2.4.0 per `npm view
 | Orphan Storage objects (upload done, attach never called or rejected) | Unused files in the bucket | Path keyed by image id; `attachImage` removes rejected objects; [Likely] a later cleanup job lists `products/*` objects with no row (08) |
 | Deactivated image still at its public URL | An old image stays reachable by direct link | D2 states it; hard delete and cleanup later |
 | `createSignedUploadUrl` and Storage RLS | [Likely] storage-api checks the insert policy when it creates the URL; if not, the upload itself is still checked against bucket limits, and the token is tied to SA's path | e2e under D4(a) proves IO is refused; with (b) this is unproven until dev |
-| Slug or SKU edits after launch | Shared links 404; SKU search changes | Warning on the edit form; redirects and SKU freeze considered in 05/08 |
+| Slug edits after launch | Shared links 404 | Warning on the edit form; redirects in 08 |
+| SKU typo found after the first receipt | Cannot fix in place (D9) | Deactivate and create a new variant; the stock stays on the old one until 03b adjust moves it |
+| Deadlock or missed race between first receipt and SKU change | SKU changed after a receipt, or a 40P01 error | Variant row lock (key column) vs FK key-share serialises them [Likely]; Part C DBM race test |
+| CONFLICT on a replayed save (network retry after success) | False conflict alert | FR-5 returns `replayed` when the row already holds the submitted values |
 | Audit trigger volume on seeds | Larger `audit_log` on throwaway stacks | Throwaway only; dev unaffected; append-only by design |
 | Image-cap lock (`for no key update` on products) | Brief wait if an admin edits a product while an image attaches | Short transactions; same lock class as an ordinary update |
 | `image-size` misreading an exotic AVIF | Valid image refused | Error message suggests JPEG/WebP; unit fixtures for each type |
-| Lost update between two admins | One edit silently overwrites another | FR-5 `STALE_WRITE` |
+| Lost update between two admins | One edit silently overwrites another | FR-5 / AC-34 `CONFLICT` |
 | Deactivating the last variant hides a product | Product disappears from the shop unexpectedly | Confirm step warns (AC-13); admin list shows "0 active variants" |
 | D5 not approved | `admin-shell.spec.ts` blocks 03a | Pages could keep a "Coming soon" badge, which would be misleading; needs Raja's answer before build |
 | 02 carry-over: AC-35 missing from 02 traceability | Audit gap | 03a Part C must trace AC-28 (incl. 02 AC-35) to `13_catalogue_rls_matrix.test.sql` |
