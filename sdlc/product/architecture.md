@@ -1,5 +1,5 @@
 # Architecture: Sannidhi
-Status: approved · Updated: 2026-12-21
+Status: approved · Updated: 2026-12-22
 
 ## Stack
 - Next.js (App Router) + TypeScript: one modular monolith; storefront, admin and /api/v1 share one domain services layer.
@@ -64,4 +64,5 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-21 | Search = Postgres pg_trgm + prefix; revisit above ~20k variants | Raja | 02 |
 | 2026-12-21 | Prices are tax-inclusive ("Inclusive of all taxes"); low-stock default 5 | Raja | 02 |
 | 2026-12-21 | Raw catalogue tables readable only by catalogue staff (store_admin, inventory_operator) and service_role; anon has no table grant, other signed-in users see 0 rows; public reads only via the definer read functions | Review finding: the anon key exposed low_stock_threshold and staff UUIDs through PostgREST; Raja approved the fix | 02 |
+| 2026-12-22 | Migrations grant API-role privileges explicitly; never rely on Supabase default privileges (revoke all, then grant per role per object; default privileges in public revoked so local/CI fail closed like hosted dev) | Hosted dev applies no default privileges: service_role had no grant on 7 tables, breaking scripts, fixtures and nightly; CI's defaults hid it | 03 (hotfix) |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |
