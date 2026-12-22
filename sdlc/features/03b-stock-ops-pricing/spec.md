@@ -221,7 +221,7 @@ alter table public.stock_movements add constraint stock_movements_delta_shape ch
 
 alter table public.stock_movements add constraint stock_movements_adjust_reason check (
      (movement_type <> 'adjust' and reason_code is null)
-  or (movement_type = 'adjust' and (
+  or (movement_type = 'adjust' and reason_code is not null and (
           (reason_code in ('damaged', 'expired', 'lost', 'returned_to_supplier') and on_hand_delta < 0)
        or (reason_code = 'found' and on_hand_delta > 0)
        or (reason_code = 'count_correction')
