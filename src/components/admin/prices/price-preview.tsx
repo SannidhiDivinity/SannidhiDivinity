@@ -35,6 +35,19 @@ const p = t.preview;
 const ROW_CODES: readonly string[] = ['PRICE_NOT_POSITIVE', 'PRICE_TOO_HIGH', 'MRP_TOO_HIGH', 'PRICE_ABOVE_MRP'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONFLICT_NAMED = 10;
+/** Part B §10 / A11Y-16: quick include toggles announce the counts once, after the ticking stops. */
+const COUNTS_DEBOUNCE_MS = 500;
+
+/** `value`, held back until it has stopped changing for `ms` (the first render shows it at once). */
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (Object.is(value, settled)) return;
+    const timer = window.setTimeout(() => setSettled(value), ms);
+    return () => window.clearTimeout(timer);
+  }, [value, settled, ms]);
+  return settled;
+}
 
 export type PricePreviewProps = {
   rows: BulkPreviewRow[];
@@ -181,6 +194,9 @@ export function PricePreview({ rows, rule, filter, idempotencyKey, stale = false
   const problemRows = included.filter((r) => statuses.get(r.variantId) === 'problem');
   const inactiveCount = included.filter((r) => !r.variantIsActive).length;
   const words = ruleInWords(rule);
+  // The summary is a live region: it shows the settled counts so 5 quick ticks give one announcement, not five.
+  // The Apply buttons and each row's result follow the ticks at once.
+  const settledCounts = useSettled(p.counts(willChange, same, problemRows.length), COUNTS_DEBOUNCE_MS);
   const matchesShow = (r: BulkPreviewRow): boolean => {
     const s = statuses.get(r.variantId);
     if (show === 'all') return true;
@@ -370,7 +386,7 @@ export function PricePreview({ rows, rule, filter, idempotencyKey, stale = false
       <div className="flex flex-col gap-3 bg-ivory-50 sm:sticky sm:top-0 sm:z-10 sm:py-2">
         <div role="status" className="flex flex-col gap-1">
           <p>{words}</p>
-          <p className="font-semibold">{p.counts(willChange, same, problemRows.length)}</p>
+          <p className="font-semibold">{settledCounts}</p>
         </div>
         {applyButton}
       </div>

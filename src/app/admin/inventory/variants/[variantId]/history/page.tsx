@@ -10,6 +10,7 @@ import { AdminPagination } from '@/components/admin/admin-pagination';
 import { BusyRegion, FilterFormSync } from '@/components/admin/catalogue/busy-region';
 import { VariantStockFigures } from '@/components/admin/catalogue/variant-stock-figures';
 import { HistoryFilters } from '@/components/admin/inventory/history-filters';
+import { HistorySummary } from '@/components/admin/inventory/history-summary';
 import { MovementList } from '@/components/admin/inventory/movement-list';
 import { VariantStockNav, variantStockHref, type StockFrom } from '@/components/admin/inventory/variant-stock-nav';
 import { VariantSummary } from '@/components/admin/inventory/variant-summary';
@@ -126,9 +127,9 @@ export default async function StockHistoryPage({ params, searchParams }: Props) 
         )
       ) : (
         <BusyRegion label={h.caption(v.sku)} formId={FORM_ID} className="flex flex-col gap-4">
-          <p role="status" className="text-ink-600">
+          <HistorySummary listKey={`${v.variantId}|${state.type ?? ''}|${state.from_date ?? ''}|${state.to_date ?? ''}`} page={list.page}>
             {h.showing(first, last, list.total)}
-          </p>
+          </HistorySummary>
           <MovementList sku={v.sku} rows={list.items} />
           <AdminPagination
             page={list.page}

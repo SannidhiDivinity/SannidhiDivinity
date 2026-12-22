@@ -47,7 +47,9 @@ function LowStockRowView({ row, canEditAlert }: { row: LowStockRow; canEditAlert
   return (
     <tr className="border-b border-line-soft max-lg:flex max-lg:flex-col max-lg:gap-3 max-lg:rounded-card max-lg:border max-lg:bg-white max-lg:p-4">
       <td className={cn(cell, '[overflow-wrap:anywhere]')}>
-        <span className="block font-semibold text-ink-900 max-lg:font-serif max-lg:text-h3">{row.productName}</span>
+        {/* A11Y-17: below 1024 px each card is headed by an h3 naming the product (like the history cards); in the
+            desktop table the same h3 is styled as the bold product cell, so the outline stays one h3 per row. */}
+        <h3 className="block font-sans font-semibold text-ink-900 max-lg:font-serif max-lg:text-h3">{row.productName}</h3>
         {row.productNameTa ? (
           <span lang="ta" className="block text-small text-ink-600">
             {row.productNameTa}
