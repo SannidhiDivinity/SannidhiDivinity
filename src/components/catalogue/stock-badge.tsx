@@ -9,7 +9,7 @@ const LOOK: Record<StockStatus, { Icon: typeof CheckCircleIcon; className: strin
   out_of_stock: { Icon: BanIcon, className: 'rounded-full bg-ivory-100 px-2 text-ink-600' },
 };
 
-/** Stock status as text with a decorative icon (A11Y-8). The server supplies the status; never a number. */
+/** The stock status as text with a decorative icon (A11Y-8). The server supplies the status; never a number. */
 export function StockBadge({ status, className }: { status: StockStatus; className?: string }) {
   const { Icon, className: look } = LOOK[status];
   return (

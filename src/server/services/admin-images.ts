@@ -126,8 +126,12 @@ async function activeImages(db: Db, productId: string): Promise<Row[]> {
   return (data ?? []) as Row[];
 }
 
-const nextSortOrder = (active: Row[]): number =>
-  active.reduce((max, r) => Math.max(max, Number(r.sort_order ?? 0)), 0) + 10;
+/** Spec §5.3, AC-15/AC-17: max(sort_order) over ALL the product's images (hidden keep theirs) + 10. */
+async function nextSortOrder(db: Db, productId: string): Promise<number> {
+  const { data, error } = await loose(db).from('product_images').select('sort_order').eq('product_id', productId);
+  if (error) throw fromAdminPostgrest(error);
+  return ((data ?? []) as Row[]).reduce((max, r) => Math.max(max, Number(r.sort_order ?? 0)), 0) + 10;
+}
 
 function idempotencyConflict(): AppError {
   return new AppError('IDEMPOTENCY_CONFLICT', 409, messages.catalogue.errors.idempotencyConflict);
@@ -170,7 +174,7 @@ export async function attachImage(db: Db, input: AttachImageInput): Promise<{ im
     alt_text: input.altText,
     width,
     height,
-    sort_order: nextSortOrder(await activeImages(db, productId)),
+    sort_order: await nextSortOrder(db, productId),
     is_active: true,
   };
   try {
@@ -206,7 +210,7 @@ export async function updateImage(
     const current = await imageById(db, imageId);
     if (!current) throw notFound();
     if (current.is_active !== true) {
-      values.sort_order = nextSortOrder(await activeImages(db, String(current.product_id)));
+      values.sort_order = await nextSortOrder(db, String(current.product_id));
     }
   }
   const res = await updateWithToken(db, 'product_images', imageId, values, token, imageCurrent, replayKeys);

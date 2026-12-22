@@ -6,6 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import { AdminPagination } from '@/components/admin/admin-pagination';
+import { BusyRegion } from '@/components/admin/catalogue/busy-region';
 import { CatalogueSubnav } from '@/components/admin/catalogue/catalogue-subnav';
 import { StatusBadge } from '@/components/admin/catalogue/status-badge';
 import { ViewOnlyBanner } from '@/components/admin/catalogue/view-only-banner';
@@ -168,7 +169,7 @@ export default async function AdminCataloguePage(props?: unknown) {
       <CatalogueSubnav current="products" />
       {canEdit ? null : <ViewOnlyBanner />}
 
-      <form method="get" action="/admin/catalogue" role="search" aria-label={l.searchLabel} className="flex flex-col gap-4 lg:grid lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-end">
+      <form id="product-filters" method="get" action="/admin/catalogue" role="search" aria-label={l.searchLabel} className="flex flex-col gap-4 lg:grid lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-end">
         <Input type="search" name="q" label={l.searchLabel} helper={l.searchHelper} defaultValue={state.q ?? ''} enterKeyHint="search" maxLength={100} />
         <Select name="category" label={l.category} defaultValue={state.category ?? ''}>
           <option value="">{l.allCategories}</option>
@@ -229,11 +230,11 @@ export default async function AdminCataloguePage(props?: unknown) {
           />
         )
       ) : (
-        <section aria-label={l.caption} className="flex flex-col gap-4">
+        <BusyRegion label={l.caption} formId="product-filters" resetKey={toProductListHref(state, { page: list.page })} className="flex flex-col gap-4">
           <p role="status" className="text-ink-600">
             {l.showing(from, to, list.total)}
           </p>
-          <table className="w-full border-collapse text-left max-lg:block">
+          <table className="w-full border-collapse text-left max-lg:contents">
             <caption className="sr-only">{l.caption}</caption>
             <thead className="max-lg:sr-only">
               <tr className="border-b border-line-strong">
@@ -251,7 +252,7 @@ export default async function AdminCataloguePage(props?: unknown) {
             </tbody>
           </table>
           <AdminPagination page={list.page} totalPages={totalPages} hrefFor={(n) => toProductListHref(state, { page: n })} />
-        </section>
+        </BusyRegion>
       )}
     </div>
   );

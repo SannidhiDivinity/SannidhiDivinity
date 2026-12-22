@@ -3,7 +3,7 @@
 // D9 SKU lock). Money is typed in rupees; the server converts to paise. A locked SKU is shown as text and still
 // posted (hidden) so the database decides (SKU_LOCKED).
 import Link from 'next/link';
-import { useId, useState } from 'react';
+import { useActionState, useId, useState } from 'react';
 import { createVariantAction, updateVariantAction } from '@/app/admin/catalogue/actions';
 import type { ActionError } from '@/app/admin/_shared/action-result';
 import { FormAlert } from '@/components/auth/form-alert';
@@ -20,7 +20,7 @@ import type { AdminVariant } from '@/server/services/admin-catalogue';
 import { focusWhenReady, useNotify, usePush } from './client-hooks';
 import { SortOrderInput } from './sort-order-input';
 import { UnsavedGuard } from './unsaved-guard';
-import { useAdminForm } from './use-admin-form';
+import { formMessage, useAdminForm } from './use-admin-form';
 
 const t = messages.adminCatalogue;
 const RUPEES = /^\d{1,7}(\.\d{1,2})?$/;
@@ -86,10 +86,18 @@ export function VariantForm(props: VariantFormProps) {
     fieldMessages: (error: ActionError, fd): Record<string, string> =>
       error.code === 'SKU_TAKEN' ? { sku: t.variant.skuTaken(String(fd.get('sku') ?? '').trim().toUpperCase()) } : {},
   });
+  // A11Y-18 / C14 without JavaScript: the same server action as a plain form post (React progressive
+  // enhancement). With JavaScript, onSubmit prevents the default, so this action is never dispatched.
+  const [noJs, noJsAction] = useActionState(props.mode === 'edit' ? updateVariantAction : createVariantAction, null);
+  const noJsErrors: Record<string, string> =
+    noJs && !noJs.ok && noJs.error.fieldErrors
+      ? Object.fromEntries(Object.entries(noJs.error.fieldErrors).map(([k, v]) => [k, v[0] ?? '']))
+      : {};
+  const noJsFormError = noJs && !noJs.ok && Object.keys(noJsErrors).length === 0 ? formMessage(noJs.error) : null;
   const values = form.defaults;
   const [sku, setSku] = useState(values.sku);
   const [preview, setPreview] = useState('');
-  const e = form.fieldErrors;
+  const e = Object.keys(form.fieldErrors).length > 0 ? form.fieldErrors : noJsErrors;
   const skuLocked = props.mode === 'edit' && props.skuLocked;
 
   function updatePreview(ev: { currentTarget: { form: HTMLFormElement | null } }) {
@@ -145,9 +153,34 @@ export function VariantForm(props: VariantFormProps) {
           onSaveMine={form.saveMine}
         />
       ) : null}
-      {form.formError ? <FormAlert message={form.formError} /> : null}
+      {form.formError || noJsFormError ? <FormAlert message={(form.formError ?? noJsFormError) as string} /> : null}
+      {noJs?.ok ? (
+        <p role="status" className="text-body font-semibold text-success">
+          {editing ? t.variant.saved(noJs.data.variant.sku) : t.variant.created(noJs.data.variant.sku)}{' '}
+          <Link href={listPath} className="text-maroon-700 underline underline-offset-2">
+            {t.nav.variants}
+          </Link>
+        </p>
+      ) : null}
       <ErrorSummary errors={summary} />
-      <form key={form.formKey} ref={bindForm} noValidate onSubmit={form.onSubmit} onChange={form.markDirty} className="flex flex-col gap-4">
+      <form
+        key={form.formKey}
+        ref={bindForm}
+        noValidate
+        action={noJsAction}
+        onSubmit={form.onSubmit}
+        onChange={form.markDirty}
+        className="flex flex-col gap-4"
+      >
+        <input type="hidden" name="productId" value={props.productId} />
+        {props.mode === 'edit' ? (
+          <>
+            <input type="hidden" name="id" value={props.id} />
+            <input type="hidden" name="expectedUpdatedAt" value={props.updatedAt} />
+          </>
+        ) : (
+          <input type="hidden" name="idempotencyKey" value={props.idempotencyKey} />
+        )}
         {skuLocked ? (
           <div className="flex flex-col gap-1">
             <p className="text-body font-medium text-ink-900">{t.variant.skuLabel}</p>

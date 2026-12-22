@@ -310,7 +310,24 @@ export async function setCategoryImage(
 }
 
 type ImpactProduct = { is_active?: unknown; product_variants?: { is_active?: unknown }[] };
-type ImpactCategory = Row & { parent?: { is_active?: unknown } | null; products?: ImpactProduct[] };
+type ImpactCategory = Row & { parent?: unknown; products?: ImpactProduct[] };
+
+type ParentRow = { id?: unknown; name?: unknown; is_active?: unknown };
+
+/**
+ * G5: hosted PostgREST resolves the self-referencing hint `categories!parent_id` to the one-to-many side
+ * (the child categories, an array), not the parent. Use the embed only when it really is the parent row
+ * (an object whose id equals parent_id); otherwise read the parent by id. A top-level category has no parent.
+ */
+async function resolveParent(db: Db, parentId: unknown, embedded: unknown): Promise<ParentRow | null> {
+  if (typeof parentId !== 'string' || parentId === '') return null;
+  if (embedded && !Array.isArray(embedded) && typeof embedded === 'object' && (embedded as ParentRow).id === parentId) {
+    return embedded as ParentRow;
+  }
+  const { data, error } = await loose(db).from('categories').select('id, name, is_active').eq('id', parentId).maybeSingle();
+  if (error) throw fromAdminPostgrest(error);
+  return (data as ParentRow | null) ?? null;
+}
 
 const isLiveProduct = (p: ImpactProduct) => p.is_active === true && (p.product_variants ?? []).some((v) => v.is_active === true);
 
@@ -322,12 +339,14 @@ export async function categoryImpact(db: Db, id: string): Promise<{ liveProducts
   const categoryId = assertId(id);
   const { data, error } = await loose(db)
     .from('categories')
-    .select('id, parent_id, is_active, parent:categories!parent_id(is_active), products(is_active, product_variants(is_active))')
+    .select('id, parent_id, is_active, parent:categories!parent_id(id, is_active), products(is_active, product_variants(is_active))')
     .or(`id.eq.${categoryId},parent_id.eq.${categoryId}`);
   if (error) throw fromAdminPostgrest(error);
   const rows = (data ?? []) as ImpactCategory[];
   const self = rows.find((r) => r.id === categoryId);
-  if (!self || self.is_active !== true || (self.parent && self.parent.is_active !== true)) return { liveProducts: 0 };
+  if (!self || self.is_active !== true) return { liveProducts: 0 };
+  const parent = await resolveParent(db, self.parent_id, self.parent);
+  if (self.parent_id && (!parent || parent.is_active !== true)) return { liveProducts: 0 };
   let live = 0;
   for (const r of rows) {
     if (r.id !== categoryId && r.is_active !== true) continue;
@@ -494,12 +513,12 @@ export async function setVariantActive(
 
 const PRODUCT_DETAIL_SELECT = [
   'id, category_id, slug, name, name_ta, description, specifications, sort_order, is_active, updated_at',
-  'category:categories(id, name, is_active, parent:categories!parent_id(id, name, is_active))',
+  'category:categories(id, parent_id, name, is_active, parent:categories!parent_id(id, name, is_active))',
   'product_variants(id, product_id, sku, label, label_ta, price_paise, mrp_paise, weight_grams, low_stock_threshold, sort_order, is_active, updated_at, inventory_levels(on_hand, reserved), stock_movements(count))',
   'product_images(id, storage_path, alt_text, width, height, sort_order, is_active, updated_at)',
 ].join(', ');
 
-type DetailCategory = { id: string; name: string; is_active: boolean; parent?: { id: string; name: string; is_active: boolean } | null };
+type DetailCategory = { id: string; parent_id?: string | null; name: string; is_active: boolean; parent?: unknown };
 type DetailVariant = Row & { inventory_levels?: { on_hand?: unknown; reserved?: unknown } | null; stock_movements?: { count?: unknown }[] };
 type DetailRow = Row & { category?: DetailCategory | null; product_variants?: DetailVariant[]; product_images?: Row[] };
 
@@ -515,7 +534,7 @@ export async function getProductAdmin(db: Db, id: string): Promise<AdminProductD
   const product = toProduct(r);
 
   const cat = r.category ?? null;
-  const parent = cat?.parent ?? null;
+  const parent = cat ? await resolveParent(db, cat.parent_id, cat.parent) : null;
   const category = {
     id: str(cat?.id ?? r.category_id),
     name: str(cat?.name),
