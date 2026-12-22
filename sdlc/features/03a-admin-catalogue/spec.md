@@ -1,12 +1,14 @@
 # Spec: Admin catalogue (03a)
-Intent: ./intent.md · Status: draft (Part A only; Parts B and C to follow) · Date: 2026-12-22
+Intent: ./intent.md · Status: draft (Parts A and B merged; Part C to follow) · Date: 2026-12-22
 Holds: architecture lock and schema lock (roadmap commit 18ae24a, pending merge as PR 5).
 Part A technical (architect). Part B UX (designer) and Part C test strategy (tester) are placeholders below.
 
 ## Role conflicts (filled when Parts B and C land)
 | # | Topic | Positions | Proposed resolution |
 |---|---|---|---|
-| — | none yet | — | — |
+| C1 | Image active on upload | Architect AC-15: uploaded image row is active at once. Designer §16: flags this vs "new rows start inactive". | Keep active-on-upload: an image only shows once its product is active, so the product's inactive start protects the shop. Raja confirms with D2. |
+| C2 | Price history visibility | Designer: History tab hidden for inventory_operator (audit_log is store_admin-only, 01 AC-24). Architect D3: same. | Agreed: store_admin only. |
+| C3 | Main image | Designer: no primary flag; first in order is main, "Make main image" moves to position 1. Architect: sort order only. | Agreed: sort order, no new column. |
 
 ## Decisions needed from Raja
 - **D1 Price history = `audit_log` entries.** Every price, MRP or active change on a variant writes one audit entry (who, when, old → new). Creating a variant also writes one entry with its starting price, so the history is complete. No separate `price_history` table. 03b adds a batch id for bulk edits. **Recommend: yes.** Orders freeze their own prices in 05, so a history table would add no safety.
@@ -14,6 +16,7 @@ Part A technical (architect). Part B UX (designer) and Part C test strategy (tes
 - **D3 inventory_operator access.** Inventory operators get read-only catalogue screens (no edit, activate or upload controls, and the server refuses those writes) plus receive stock. They cannot see price history. **Recommend: yes.** RLS already works this way, so no database change is needed.
 - **D4 Storage in CI.** Two options: (a) run Storage on the throwaway e2e stacks only, so upload tests use real signed uploads, real bucket limits and real Storage policies; or (b) keep Storage out of CI and test uploads against a stub. **Recommend (a).** This partly reverses the 02 decision "no Storage in CI". Hosted runs still never upload anything. See §8 item 5.
 - **D5 One approved 01 test must change.** `e2e/admin/admin-shell.spec.ts` checks that `/admin/catalogue` and `/admin/inventory` show "Coming soon". 03a replaces those pages, so these two paths must leave that test's `COMING_SOON` list. The heading, title and 360 px checks stay as they are. The tester makes the change only after you approve it. **Recommend: approve.**
+- **D6–D9 (UX):** see Part B §15: activation prerequisites, edit conflicts, hiding live items, SKU changes.
 
 ---
 
@@ -451,7 +454,320 @@ Image sniffing and measurement use the `image-size` package (2.4.0 per `npm view
 ---
 
 # Part B — UX flows & screens (designer)
-_Placeholder: to be written by the designer._
+Author: Claude (designer) · Date: 2026-12-22 · Status: draft for the spec gate. The orchestrator merges this into spec.md as Part B.
+Inputs: intent.md (03a, 2026-12-22), ui-reference.md, 01 admin shell (`src/app/admin/**`, `src/components/admin/**`), 02 spec Part A §4 (columns) and Part B (format), `src/components/**`.
+Brand rules (tokens, type, focus, motion, voice) are in ui-reference.md and are not repeated here. The 01 admin shell (maroon-800 top bar, AdminNav sidebar from 1024 px, AdminDrawer below, AccountMenu, SkipLink, Toast, 403 AccessDenied, admin 404) wraps every screen below, unchanged. All 01 and 02 A11Y criteria continue to apply.
+
+## 0. Ground rules for every 03a screen
+- **Server is the control.** Every page calls `requireRole('catalogue' | 'inventory')`. Edit routes and every write also require store_admin on the server. Hiding a button is never the control.
+- **Two modes per screen.** store_admin (SA) sees forms. inventory_operator (IO) sees the same data as read-only text (definition lists and tables, **not** disabled inputs), with no edit, activate, upload or reorder controls, plus "Receive stock" links. A banner sits at the top of each IO catalogue page (`role="note"`, info colour on ivory-100): "View only. You can receive stock. Ask a store admin to change product details."
+- **No delete anywhere.** Rows are deactivated, never deleted (images too). No "Delete" button is ever rendered.
+- **New rows start inactive** (categories, products, variants). After creating one, the page says so and offers the activation step.
+- **Money:** staff type rupees ("1799" or "1799.50"). The server converts to paise. Display uses `Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })`, with no paise shown when the amount is whole. Admin screens may show stock numbers (staff only). Public pages still never show them (02 AC-13).
+- **Tamil-ready:** `name_ta` (category, product) and `label_ta` (variant) are optional inputs with `lang="ta"`, labelled "Tamil name (optional)" and "Tamil label (optional)", helper: "Shown when the Tamil site launches. Customers can already find the product by it in search." Wherever a Tamil value is shown, its element gets `lang="ta"`. The 02 schema has no Tamil description or Tamil specifications, so the UI has none.
+- **Unsaved changes:** a dirty form warns before leaving (`beforeunload`, and a ConfirmDialog for in-app links): "Leave without saving? Your changes to this page will be lost." Buttons: "Stay" (default focus) / "Leave".
+- **Optimistic concurrency (proposed, see decision D2):** every edit form carries the row's `updated_at` as a hidden `expected_updated_at`. The server updates only if it still matches. Otherwise it returns `409 CONFLICT` and the form shows the conflict state (§9).
+- **Copy** lives in `src/lib/i18n/messages/en.ts` under the new namespaces `adminCatalogue.*` and `adminInventory.*`. Plurals use the catalogue's plural helper, never concatenation.
+- **Dates/times** show in Asia/Kolkata as "22 Dec 2026, 4:05 pm" inside `<time datetime>`.
+- **Error codes** below are designer proposals. The architect names the real codes. Copy is keyed by code.
+
+## 1. Route map
+| Route | Screen | SA | IO | FO / PC / PR / customer / anon |
+|---|---|---|---|---|
+| `/admin/catalogue` | Products list (§3); sub-nav "Products · Categories" | edit | read-only | 403 (anon → sign-in) |
+| `/admin/catalogue/products/new` | Create product (§4) | ✓ | 403 | 403 |
+| `/admin/catalogue/products/<id>` | Product: Details (§4) + ActivationPanel (§7) | edit | read-only | 403 |
+| `/admin/catalogue/products/<id>/variants` | Product: Variants list (§5) | edit | read-only + Receive stock | 403 |
+| `/admin/catalogue/products/<id>/variants/new` | Create variant (§5) | ✓ | 403 | 403 |
+| `/admin/catalogue/products/<id>/variants/<variantId>` | Edit variant (§5) | edit | read-only | 403 |
+| `/admin/catalogue/products/<id>/images` | Image manager (§6) | edit | read-only | 403 |
+| `/admin/catalogue/products/<id>/history` | Product history (§8) | ✓ | **not shown** (audit_log is SA-only, 01 AC-24): tab hidden, route → 403 | 403 |
+| `/admin/catalogue/categories` | Category tree (§2) | edit | read-only | 403 |
+| `/admin/catalogue/categories/new` | Create category (§2) | ✓ | 403 | 403 |
+| `/admin/catalogue/categories/<id>` | Edit category + recent changes (§2) | edit | read-only (no history) | 403 |
+| `/admin/inventory` | Find a variant to stock (§10) | ✓ | ✓ | 403 |
+| `/admin/inventory/variants/<variantId>/receive` | Receive stock (§11) | ✓ | ✓ | 403 |
+Unknown or malformed `<id>` → admin 404 (`src/app/admin/not-found.tsx`). A 403 uses the 01 AccessDenied content, which names nothing about the refused section. The AdminNav "Catalogue" and "Inventory" items stop showing "Coming soon". The `ComingSoon` component stays in place for the other sections.
+
+**List URL state** (products, inventory): `q`, `category` (id), `status` ∈ `active|inactive` (omitted = all), `stock` ∈ `in_stock|low_stock|out_of_stock`, `page` (1-based, omitted when 1). These are GET forms, so the list works without JS and back/forward restores it. Invalid values are ignored. A page beyond the last page renders the last page.
+
+**Product sub-nav** (all `/admin/catalogue/products/<id>*`): `<nav aria-label="Product sections">` with links "Details", "Variants (3)", "Images (2)", "History" (SA only). The current link has `aria-current="page"`, a maroon-50 background and a 2 px maroon underline. Below 640 px it is a 2 × 2 grid of 48 px links (no horizontal scroll). These are links, not ARIA tabs, so each section is its own page with its own h2 and URL.
+
+**Catalogue sub-nav** (`/admin/catalogue*`): `<nav aria-label="Catalogue sections">` with "Products" and "Categories", same style.
+
+## 2. Components
+Reused as is: Button (primary / secondary / destructive / ghost, loading state), Input, Select, Textarea, Field, Card, Badge, EmptyState, ConfirmDialog, Toast, FormAlert, AccessDenied, Pagination (02, with `nav aria-label="Pagination"`), PriceTag (02, `sm`, admin list "from" price), StockBadge (02, admin lists add the number beside it), icons. Table → stacked cards below 1024 px, following the 01 StaffList pattern (`<caption class="sr-only">`, `thead` sr-only on mobile).
+
+New (proposed; builder places them under `src/components/admin/catalogue/` unless noted):
+| Component | Contract |
+|---|---|
+| **AdminPageHeader** (`admin/`) | Back link "‹ Products" (44 px), h1 (Noto Serif, maroon-700, wraps), optional status Badge and primary action on the right (≥ 640) or full width under the h1 (< 640). h1 has `tabIndex={-1}` so focus can move to it after navigation. |
+| **StatusBadge** | "Active" (success text on #E8F3EC with check icon) / "Inactive" (ink-600 on ivory-100 with pause icon). Icon `aria-hidden`; the text carries the meaning. |
+| **VisibilityLine** | One line under the h1, computed on the server: "Live on the shop" · "Hidden: product is inactive" · "Hidden: category is inactive" · "Hidden: no active variant". Icon plus text, never colour alone. |
+| **ErrorSummary** (`ui/`) | Shown at the top of a form when the server returns 2 or more field errors. It is a `role="alert"` box (error border, #FCEBEA background) with heading "Fix {n} problems to save" and a list of links, one per error, each moving focus to its field. With a single error, only the inline field error is shown. |
+| **MoneyInput** (`ui/`) | Input with a visible "₹" prefix (`aria-hidden`; the label says "(₹)"), `inputmode="decimal"`, 16 px, accepts up to 2 decimals and strips commas. The server re-validates. |
+| **SlugInput** | Prefilled from the English name while the user hasn't edited it. Lowercase, hyphens only. Helper: "Used in the web address: /products/{slug}". On an active product, the helper adds a warning: "Changing this breaks links people have shared." |
+| **SpecListEditor** | An ordered list of rows (max 20). Each row is a `<fieldset>` with legend "Specification {n}", fields "Label" (≤ 40) and "Value" (≤ 120), and icon buttons "Move specification {n} up", "Move specification {n} down" and "Remove specification {n}" (44 px). "Add specification" is a secondary button, hidden at 20 rows, where the note "You can add up to 20." appears instead. After an add, focus moves to the new row's Label. After a remove, focus moves to the next row's Label, or to "Add specification". |
+| **SortOrderInput** | Number input "Display order" with helper "Lower numbers show first." (no drag). |
+| **ActivationPanel** | Card under the product header: readiness checklist plus the Activate/Deactivate button (§7). |
+| **ImageUploader** | File input, preview, alt text and Upload button (§6). |
+| **ImageList** | Ordered `<ol>` of image cards with move/set-main/alt/hide controls (§6). |
+| **ConflictAlert** (`ui/`) | `role="alert"` box shown on 409 (§9). |
+| **AuditList** | Newest-first list of history entries (§8). |
+| **VariantStockFigures** | `<dl>` "On hand", "Reserved", "Available" (on hand − reserved), with StockBadge. |
+
+## 3. Products list `/admin/catalogue`
+**Purpose:** find any product quickly (active or not) and see whether it is live and in stock.
+**Entry:** AdminNav "Catalogue", the "‹ Products" back link, after deactivation.
+**Mobile (360), top to bottom:** h1 "Catalogue" → catalogue sub-nav (Products · Categories) → SA only: primary "Add product" (full width, 48 px) → IO only: view-only banner → search form: Input "Search products" (type=search, helper "Name, Tamil name or SKU"), then a "Filters" disclosure button (`aria-expanded`) that reveals Select "Category" (top-level and indented sub-categories, "All categories"), Select "Status" (All / Active / Inactive) and Select "Stock" (All / In stock / Low stock / Out of stock), and a "Search" submit button (48 px, full width) → result summary "Showing 1–25 of 132 products" (`role="status"` after changes) → product cards → Pagination (page size 25).
+**Product card / table row:** thumbnail (first active image, 48 px, `alt=""`, lotus fallback) · name as the link to `/admin/catalogue/products/<id>` (Tamil name below in ink-600, `lang="ta"`) · category · "3 variants (2 active)" · price "₹49 – ₹1,799" · stock StockBadge for the product's best active variant, plus "Out of stock: 1 variant" when relevant · StatusBadge · VisibilityLine (short form). There is one link per card, with no nested controls, so the card stays a single tab stop.
+**Desktop (≥ 1024):** h1 and "Add product" on one line. Filters show inline on one row (no disclosure). A table with columns: Image, Product, Category, Variants, Price, Stock, Status. Sorted by name (A–Z), inactive products included.
+**States:**
+| State | Behaviour / copy |
+|---|---|
+| Loading | Server-rendered. A filter or page change keeps the old rows dimmed with `aria-busy="true"` and the 2 px gold progress bar (02 pattern). Reduced motion: static "Loading…". |
+| Empty: no products at all | EmptyState: h2 "No products yet". SA text: "Add your first product. It stays hidden from the shop until you activate it." with Button "Add product". If no category exists yet: text "Add a category first. Every product belongs to one." with Button "Add category". IO text: "A store admin hasn't added products yet." No button. |
+| No results | EmptyState: h2 "No products match", text "Check the spelling, or clear the filters.", Button "Clear search and filters". |
+| Error | Inline EmptyState: h2 "We couldn't load products", text "Please try again.", Button "Try again". Reference id shown in ink-600 (01 pattern). |
+| No permission | FO/PC/PR/customer → 403 AccessDenied. anon → sign-in with `next`. |
+| Success (arriving after create/deactivate) | Toast from the action (see the sections below). |
+
+## 4. Create / edit product `/admin/catalogue/products/new` and `/<id>`
+**Purpose:** enter what a customer reads: name, category, description, specifications.
+**Entry:** "Add product" or a product link in the list.
+**Layout (360):** AdminPageHeader (back "‹ Products", h1 "Add product" or the product name, StatusBadge, VisibilityLine) → edit only: product sub-nav → edit only: ActivationPanel (§7) → form, one column, max 640 px:
+1. Input "Product name" (required, ≤ 120, character count)
+2. Input "Tamil name (optional)" (`lang="ta"`, ≤ 120)
+3. SlugInput "Web address name"
+4. Select "Category" (required; parents and their indented children. Inactive ones are labelled "(inactive)" and stay selectable, with a helper warning when one is chosen: "This category is inactive, so the product won't show on the shop until it is activated.")
+5. Textarea "Description (optional)" (≤ 5,000, live count "1,200 of 5,000 characters" with polite updates only every 10 seconds or on blur, helper "Plain text. Leave a blank line between paragraphs.")
+6. SpecListEditor "Specifications (optional)" (fieldset legend, helper "For example: Material — Brass")
+7. SortOrderInput "Display order"
+8. Buttons: primary "Create product" / "Save changes", ghost "Cancel" (back to list or details). On mobile they are full width, the primary first.
+**Create flow:** on success, redirect to `/admin/catalogue/products/<id>/variants`. Toast: "Product created. It's inactive. Add a variant to make it ready to go live." Focus goes to the h1.
+**Desktop (≥ 1024):** name and Tamil name side by side, slug and category side by side. ActivationPanel sits in a right column (320 px) beside the form, sticky.
+**IO view:** the same header and sub-nav, then a `<dl>` of the same fields. Specifications show as a `<dl>`. No ActivationPanel button; its checklist still shows as information.
+**States:**
+| State | Behaviour / copy |
+|---|---|
+| Loading (edit) | Server-rendered. Save button loading: keeps its width, `aria-busy`, text "Saving…". Only the button is disabled, so the fields stay readable. |
+| Validation (inline) | "Enter a product name." · "Keep the name to 120 characters or fewer." · "Choose a category." · "Use lowercase letters, numbers and hyphens, like brass-kuthu-vilakku." · "Each specification needs a label and a value." · "Description can be up to 5,000 characters." Each field gets `aria-invalid` and an error linked with `aria-describedby`. ErrorSummary shows when there are 2 or more. |
+| Slug taken (`SLUG_TAKEN`) | On the slug field: "Another product already uses this web address. Try adding a size or material, like brass-diya-small." |
+| Success (edit) | Toast "Changes saved." Focus stays on "Save changes". The form is marked clean and `expected_updated_at` is refreshed. |
+| Conflict (`CONFLICT`) | §9. |
+| Error (server/network) | FormAlert (`role="alert"`) at the top: "We couldn't save your changes. Please try again." Values are kept and focus moves to the alert. |
+| Session ended | FormAlert: "Your session has ended. Sign in again in a new tab, then save." with a link to `/sign-in` (opens a new tab, labelled "(opens in a new tab)"). Values are kept. |
+| No permission | IO on `/new` → 403. An IO write (crafted request) → `FORBIDDEN` FormAlert: "You don't have permission to change the catalogue." Others → 403. |
+| Not found | Admin 404. |
+
+## 5. Variants `/admin/catalogue/products/<id>/variants` (+ `/new`, `/<variantId>`)
+**Purpose:** manage each size, weight or pack with its own SKU, price, MRP and stock.
+**Entry:** product sub-nav "Variants", the redirect after product create.
+**List layout (360):** product header and sub-nav → intro (ink-600): "Each size, weight or pack is a variant with its own SKU, price and stock." → SA: secondary "Add variant" (full width) → variant cards in display order:
+- Label (h3, wraps) with Tamil label below (`lang="ta"`), SKU in monospace-styled ink-600 "SKU: BRS-KV-12"
+- PriceTag `sm` (price, MRP, % off)
+- VariantStockFigures (On hand 34 · Reserved 0 · Available 34) with StockBadge and "Low-stock alert at 5"
+- StatusBadge
+- Actions, each 48 px and stacked on mobile: link "Edit" (accessible name "Edit variant BRS-KV-12"), link "Receive stock" (name "Receive stock for BRS-KV-12"), button "Activate"/"Deactivate" (name "Activate variant BRS-KV-12"). IO sees only "Receive stock".
+**Desktop:** a table with caption "Variants of {product}" and columns SKU, Label, Price, MRP, On hand, Available, Stock status, Low-stock at, Status, Actions.
+**Variant form (create/edit, one column):**
+1. Input "SKU" (required, auto-uppercased as typed, pattern `A–Z, 0–9, -`, 2–40, helper "Letters, numbers and hyphens, like BRS-KV-12."). After the first stock receipt it is locked and shown as text with the note "SKU can't change after stock has been received." (proposed, decision D4)
+2. Input "Size or weight label" (required, ≤ 60, helper "What the customer chooses, like 12 inch or 100 g.")
+3. Input "Tamil label (optional)" (`lang="ta"`)
+4. MoneyInput "Price (₹)" (required, > 0, ≤ ₹10,00,000, helper "Inclusive of all taxes.")
+5. MoneyInput "MRP (₹)" (required, ≥ price, helper "Same as the price if there's no discount.") A live preview line under it (polite, updated on blur): "Customers see ₹1,799, MRP ₹2,199 (18% off)."
+6. Input "Shipping weight in grams (optional)" (`inputmode="numeric"`, 1–1,000,000)
+7. Input "Low-stock alert at" (default 5, 0–100,000, helper "We show 'Only a few left' to customers at or below this number.")
+8. SortOrderInput "Display order"
+9. "Create variant" / "Save changes" and "Cancel".
+On create, the variant starts inactive: redirect to the list, toast "Variant BRS-KV-12 created. It's inactive.", and focus goes to that variant's "Activate variant BRS-KV-12" button. On edit, the page redirects to the list with toast "Variant BRS-KV-12 saved." and focus on that variant's "Edit" link. Price, MRP and is_active changes are audited, so the form adds the small note: "Price and MRP changes are recorded in the product history."
+**Activate/Deactivate variant:** ConfirmDialog.
+- Activate: "Activate BRS-KV-12?", body "Customers can choose it once the product is live."
+- Deactivate: "Deactivate BRS-KV-12?", body "Customers can't choose it any more. Its stock is kept." If it is the **last active variant of an active product**, the body adds a bold warning: "This is the product's last active variant. The product will disappear from the shop." (decision D3)
+- After confirming, a toast is shown and focus returns to the same row's toggle, whose label has changed.
+**States:**
+| State | Behaviour / copy |
+|---|---|
+| Empty | EmptyState: h2 "No variants yet". SA text: "Add at least one variant with a price. A product can't go live without one." Button "Add variant". IO text: "No variants yet." |
+| Loading | As §4. |
+| Validation | "Enter a SKU." · "Use capital letters, numbers and hyphens, like BRS-KV-12." · "Enter a label, like 12 inch." · "Enter a price in rupees, like 1799 or 1799.50." · "Price must be more than ₹0." · "Enter the MRP. Use the price if there's no discount." · "Price can't be more than the MRP." (shown on **Price**, with MRP also `aria-invalid`) · "Enter a whole number of grams." · "Enter a number from 0 to 100,000." |
+| SKU taken (`SKU_TAKEN`) | On SKU: "Another variant already uses SKU BRS-KV-12." |
+| Conflict | §9. |
+| Error / session / no permission / 404 | As §4. |
+
+## 6. Image manager `/admin/catalogue/products/<id>/images`
+**Purpose:** add up to 8 photos with alt text, set the main image and their order, and hide images.
+**Entry:** product sub-nav "Images", ActivationPanel "Add an image" link.
+**Layout (360):** product header and sub-nav → counter "3 of 8 images" → SA: ImageUploader card → h2 "Images on the shop" with ImageList → h2 "Hidden images" (collapsed disclosure, shown only if any exist).
+**ImageUploader** (one image at a time; the form is not submitted until it has alt text):
+1. A visible `<label>` "Choose an image" styled as a secondary button (48 px). The native `<input type="file" accept="image/jpeg,image/png,image/webp,image/avif">` stays focusable (visually hidden but not `display:none`), so keyboard and screen reader users reach a real file input. Helper (linked): "JPEG, PNG, WebP or AVIF, up to 5 MB, at least 800 px on the longest side."
+2. After choosing: a preview (`alt=""`; the text next to it says "Preview of {filename}, {w} × {h} px"), the file name, and "Choose a different image".
+3. Textarea "Alt text" (required, 3–200, helper "Describe what the photo shows for people who can't see it, like 'Brass kuthu vilakku with five wicks, front view'.", count).
+4. Primary "Upload image". While uploading: `aria-busy`, label "Uploading…", indeterminate gold bar (static under reduced motion).
+5. On success: the image is appended to the end of ImageList and is **active immediately** (02 schema default `is_active = true`; see note N3). Toast "Image added." The uploader resets and focus moves to the new image's card heading "Image 4".
+At 8 active images the uploader is replaced by the note: "You have 8 images, the most allowed. Hide one to add another."
+**ImageList** (`<ol aria-label="Image order">`). Each `<li>` card contains:
+- Thumbnail (1:1, white tile) with its real alt text as `alt`.
+- Heading h3 "Image {n}", and Badge "Main image" on position 1 (the main image is simply the first, with no separate flag).
+- Alt text shown, with "Edit alt text" (secondary). This opens an inline form with Textarea "Alt text", "Save" and "Cancel". On save, focus returns to "Edit alt text" and the toast "Alt text saved." shows.
+- Reorder buttons (44 px, icon plus visible text on ≥ 640, icon-only with names below 640): "Move image {n} up", "Move image {n} down" and "Make image {n} the main image" (not rendered on position 1). Move up is not rendered for the first image and move down not for the last. **No drag and drop in 03a.** After a move, focus stays on the same image's same button at its new position, or on the opposite button if that one has disappeared. A polite live region says "Image 3 moved to position 2." Each move saves straight away (no separate save), sending the full new order with `expected_updated_at` of the product's images.
+- "Hide image" (secondary). ConfirmDialog "Hide image {n}?", body "It won't show on the shop. You can show it again later." On confirm, it moves to Hidden images and focus moves to the next image's heading (or the list heading). If it was the last active image of an active product, the body adds: "The product will show 'Image coming soon' on the shop."
+- Hidden images list: thumbnail, alt, and "Show image again" (blocked at 8 active, which shows the 8-image note).
+**Desktop:** uploader on the left (360 px), ImageList as a 2-column grid of cards on the right. Order reads left to right, top to bottom.
+**IO view:** ImageList without any buttons. Alt text is shown. Hidden images are not listed.
+**States:**
+| State | Behaviour / copy |
+|---|---|
+| Empty | EmptyState inside the list area: h2 "No images yet", text "Add at least one photo so customers can see the product. Until then the shop shows 'Image coming soon'." |
+| Wrong type | On the file input: "Choose a JPEG, PNG, WebP or AVIF image." |
+| Too large | "This image is {size} MB. Choose one up to 5 MB." |
+| Too small | "This image is {w} × {h} px. Choose one at least 800 px on its longest side." |
+| Alt missing / short | "Describe the image in at least 3 characters." · "Keep alt text to 200 characters or fewer." |
+| Upload failed (network/storage) | FormAlert in the uploader: "The image didn't upload. Check your connection and try again." The chosen file and alt text are kept. Retrying is safe: the upload carries an Idempotency-Key fixed for this file choice. |
+| Limit reached (`IMAGE_LIMIT`, e.g. another admin uploaded at the same time) | FormAlert: "This product already has 8 images. Hide one to add another." |
+| Conflict on reorder | ConflictAlert: "The image order was changed by someone else. We've loaded the latest order. Try your move again." The list reloads and focus moves to the alert. |
+| Image fails to load (thumbnail) | Lotus fallback tile plus "Image can't be shown" text. The controls stay usable. |
+| No permission | IO: no controls rendered. A crafted write → `FORBIDDEN` alert. Others → 403. |
+
+## 7. Activation flow (ActivationPanel, on the product Details page)
+**Purpose:** make it obvious what is needed before a product goes live, and make going live or hidden a deliberate act.
+**Panel content:** h2 "Shop status". StatusBadge plus VisibilityLine, then the checklist `<ul aria-label="Ready to go live">`. Each item has an icon and text (never colour alone):
+| Check | Met | Not met | Kind (proposed; decision D1) |
+|---|---|---|---|
+| Active variant | "1 or more active variants" ✓ | "Needs an active variant with a price" ✗ plus link "Go to variants" | **Required** (DB rule, intent) |
+| Image | "1 or more images" ✓ | "No images: the shop will show 'Image coming soon'" ⚠ plus link "Add an image" | Recommended (warning) |
+| Category | "Category '{name}' is active" ✓ | "Category '{name}' is inactive: the product stays hidden until it's activated" ⚠ plus link to the category | Warning |
+| Stock | "In stock" ✓ | "No stock yet: the shop will show 'Out of stock'" ⚠ plus link "Receive stock" | Warning |
+**Activate (SA):** primary "Activate product" is always enabled (never a disabled button that can't explain itself).
+- If the required check fails: no dialog. An inline error under the button (`role="alert"`) says "Add and activate a variant first, then activate the product." and focus moves to the "Go to variants" link. The server also refuses with `PRODUCT_NO_ACTIVE_VARIANT` and the same copy.
+- Otherwise a ConfirmDialog: "Activate {name}?", body "It will appear on the shop within a minute." Any warnings are listed in the body ("No images yet." / "Its category is inactive, so it stays hidden." / "No stock yet."). Buttons "Activate" / "Cancel".
+- On success: StatusBadge "Active", VisibilityLine updated, toast "{name} is active. It will show on the shop within a minute." Focus moves to the panel heading "Shop status".
+**Deactivate (SA):** secondary "Deactivate product". ConfirmDialog (destructive style): "Deactivate {name}?", body "It disappears from the shop within a minute. Nothing is deleted, and you can activate it again." On success, toast "{name} is inactive." Focus moves to the panel heading.
+**IO:** the panel shows the status and checklist only, with no buttons.
+**Conflict:** if the row changed since the page loaded, the server returns `CONFLICT` and the dialog closes. ConflictAlert at the top of the panel: "This product was changed by someone else. We've loaded the latest version. Check the status, then try again."
+**Categories** use the same pattern (no checklist). Activate a sub-category whose parent is inactive: the dialog warns "Its parent '{parent}' is inactive, so it stays hidden." Deactivate a category with live products: "{n} live products in this category will disappear from the shop." (decision D3)
+
+## 8. History `/admin/catalogue/products/<id>/history` (SA only)
+**Purpose:** see who changed a price, MRP or live status, and when.
+**Content:** h2 "History", intro "Price, MRP and active changes for this product and its variants. Newest first." AuditList: `<ol>` of entries, each with:
+- `<time>` "22 Dec 2026, 4:05 pm"
+- Actor: staff email (or display name), "System" when the actor is null, "Former staff member" when the profile is gone
+- The change, in words with an arrow that carries its own visually-hidden text:
+  - "BRS-KV-12 price: ₹1,799 → ₹1,899" (`→` is `aria-hidden`, followed by sr-only "changed to")
+  - "BRS-KV-12 MRP: ₹2,199 → ₹2,299"
+  - "BRS-KV-12 variant activated" / "deactivated"
+  - "Product activated" / "Product deactivated"
+Pagination: 20 per page. Category edit page: a "Recent changes" section (last 10 activations/deactivations) uses the same AuditList.
+**States:** Empty: "No changes recorded yet. Price, MRP and active changes will appear here." · Loading: server-rendered · Error: "We couldn't load the history. Please try again." plus "Try again" · IO and others: tab not rendered, route → 403.
+
+## 9. Conflict state (optimistic concurrency, all edit forms; decision D2)
+When the save's `expected_updated_at` no longer matches:
+- The form is **not** saved. The user's typed values stay in the fields.
+- ConflictAlert (`role="alert"`, focus moves to its heading) shows h2 "Someone else changed this {product / variant / category}", text "{actor} saved changes at 4:05 pm, after you opened this page. Your changes are not saved yet.", and a short list of the fields that differ: "Price — theirs: ₹1,899 · yours: ₹1,849".
+- Two buttons:
+  - "Load their version" (secondary): discards the user's edits and reloads. Focus moves to the h1.
+  - "Save my version" (primary): re-submits with the new `expected_updated_at`, so it overwrites their change deliberately. This writes audit entries as normal.
+- If a third change lands in between, the alert repeats.
+Image reorder and activation conflicts reload directly (§6, §7). There is nothing to merge there.
+
+## 10. Inventory: find a variant `/admin/inventory`
+**Purpose:** for SA and IO, find any variant by SKU or name and go to Receive stock.
+**Layout (360):** h1 "Inventory" → intro "Find a variant to receive stock." → search form: Input "Find a variant" (type=search, helper "SKU, product name or Tamil name", `enterkeyhint="search"`), Select "Stock" (All / In stock / Low stock / Out of stock), Button "Search" → summary "Showing 1–25 of 412 variants" → variant cards: product name (Tamil below, `lang="ta"`), variant label, SKU, StatusBadges for product and variant ("Variant inactive" text when it is), VariantStockFigures, and link "Receive stock" (name "Receive stock for {SKU}", 48 px, full width) → Pagination (25).
+An exact SKU match is listed first. If the search exactly matches one SKU, the result still shows as a list (no auto-redirect, so nothing surprising happens).
+**Desktop:** table with columns Product, Variant, SKU, On hand, Reserved, Available, Stock, Status, Action.
+Receiving stock is allowed for inactive variants and products (stock up before going live).
+**States:** Initial (no query) lists all variants, sorted low stock first, then by product name · No results: "No variants match '{q}'. Check the SKU or try part of the product name." · Empty catalogue: "No variants yet. A store admin adds them in Catalogue." · Loading/error: as §3 · No permission: FO/PC/PR → 403.
+
+## 11. Receive stock `/admin/inventory/variants/<variantId>/receive`
+**Purpose:** record stock that arrived, counted once, with a note.
+**Entry:** "Receive stock" from Inventory, the Variants list or the ActivationPanel stock link. The back link is `‹ Inventory` or `‹ {product}`, depending on `from`.
+**Layout (360):** h1 "Receive stock" → summary Card: product name, variant label, SKU, VariantStockFigures → form (max 480 px):
+1. Input "Quantity received" (required, whole number 1–100,000, `inputmode="numeric"`)
+2. Textarea "Note" (required, 3–200, count, helper "For example: supplier invoice number. Don't enter customer details.")
+3. Primary "Review" (48 px, full width)
+**Confirmation:** ConfirmDialog "Add {qty} to {SKU}?", body "{product}, {label}. On hand goes from {before} to {after}." If qty is over 1,000, the body adds in warning colour with an icon: "That's a large quantity. Check it before confirming." Buttons "Add to stock" (loading "Adding…") / "Go back" (focus returns to Quantity).
+**Idempotent submit:** the server renders the form with a fresh Idempotency-Key in a hidden field. Double clicks, retries and network resends reuse the key, so the server replays the first result and nothing is counted twice. The "Add to stock" button is disabled while pending. A new key is issued only after a success is shown.
+**Success:** the dialog closes. A `role="status"` success box replaces the form: h2 "Stock received" (focus moves to it), text "{qty} added to {SKU}. On hand is now {after}." The figures come from the server's returned row, not the earlier estimate. Links: "Receive more for this variant" (fresh form and key, focus to Quantity), "Find another variant", "Back to {product}". VariantStockFigures update. A replayed result shows the same box with the added line "This receipt was already recorded. It was not counted twice."
+**States:**
+| State | Behaviour / copy |
+|---|---|
+| Validation | "Enter how many arrived." · "Enter a whole number from 1 to 100,000." · "Add a note of at least 3 characters, like the invoice number." · "Keep the note to 200 characters or fewer." Server codes `INVALID_QUANTITY` / `INVALID_REASON` map to the same copy. |
+| Network error / unknown outcome | FormAlert: "We couldn't confirm the receipt. Try again. It won't be counted twice." Button "Try again" re-sends the **same key**. |
+| Server error | FormAlert: "Something went wrong and the stock was not changed. Please try again." |
+| Variant not found | Admin 404. |
+| Session ended | As §4. The key is kept, so it is safe to retry after signing in. |
+| No permission | FO/PC/PR/customer → 403. A function call refused with `42501` → FORBIDDEN alert "You don't have permission to receive stock." |
+| Conflict | None: receipts add to whatever is there, under a row lock. The success box always shows the server's figures. |
+
+## 12. Categories `/admin/catalogue/categories` (+ `/new`, `/<id>`)
+**Purpose:** keep the 2-level category tree that the shop's rail and filters use.
+**Tree layout (360):** h1 "Catalogue" → sub-nav (Categories current) → SA "Add category" → `<ul aria-label="Categories">` of top-level categories in display order, each with a nested `<ul>` of sub-categories indented 16 px with a left rule (line-strong). Each row: name as a link to edit (Tamil below, `lang="ta"`), "{n} products", StatusBadge, and for a child under an inactive parent the text "Hidden: parent inactive". No expand/collapse in 03a (two levels stay short).
+**Desktop:** the same tree in a Card, with name, Tamil name, products, display order and status in aligned columns (a list with CSS grid, not a table).
+**Category form:**
+1. "Category name" (required, ≤ 80)
+2. "Tamil name (optional)" (`lang="ta"`)
+3. SlugInput (helper "/shop/{slug}")
+4. Select "Parent category" ("None: top level" plus top-level categories except itself). Disabled with a visible explanation when the category has sub-categories: "This category has sub-categories, so it must stay at the top level."
+5. Category image (optional, one): the same file input rules as §6, with "Replace image" and "Remove image". No alt field: the shop shows the name beside it and uses `alt=""` (02 CategoryTile).
+6. SortOrderInput
+7. Save / Cancel
+Activation: a "Shop status" panel with Activate/Deactivate and ConfirmDialogs (§7). The edit page adds "Recent changes" (SA only, §8).
+**States:** Empty: "No categories yet. Add one to start building the catalogue." plus "Add category" · Validation: "Enter a category name." · slug as §4 ("Another category already uses this web address.") · `CATEGORY_DEPTH`: on Parent, "Sub-categories can't have their own sub-categories. Choose a top-level category." · Conflict §9 · Error/session/no permission/404 as §4.
+
+## 13. Copy catalogue additions (English; Tamil added later by key)
+Section and heading text: "Catalogue", "Products", "Categories", "Inventory", "Add product", "Add variant", "Add category", "Details", "Variants ({n})", "Images ({n})", "History", "Shop status", "Ready to go live", "Images on the shop", "Hidden images", "Recent changes", "Receive stock", "Stock received".
+Field labels: as quoted in §4–§12.
+Status text: "Active", "Inactive", "Live on the shop", "Hidden: product is inactive", "Hidden: category is inactive", "Hidden: parent inactive", "Hidden: no active variant", "Main image", "Variant inactive".
+Toasts and state copy: as quoted in §3–§12. The view-only banner text is in §0.
+
+## 14. Accessibility acceptance criteria
+Playwright (Chromium, 360×740 and 1280×800) with `@axe-core/playwright` (wcag2a, wcag2aa, wcag21aa, wcag22aa), as the SA and IO fixture users. All tests that save, upload or receive are `@writes` (ephemeral stacks only). Hosted runs only open screens read-only.
+Fixtures needed: a 2-level tree with an inactive parent; an inactive product with no variant; a product with 3 variants (one inactive, one low stock, one out of stock); a product with 2 images and one hidden image; a product with 8 active images; a Tamil name and label; 26 or more products (2 pages); audit entries for a price change and an activation; committed test images (valid 1200 × 900 PNG, 600 × 400 PNG, 6 MB file, .gif).
+
+- **A11Y-1 (axe clean):** Given every route in §1 in each state named in its table (empty, validation errors shown, conflict alert, upload errors, confirm dialogs open, success box) as SA, and the read-only routes as IO, When axe runs at 360 and 1280 px, Then there are 0 violations.
+- **A11Y-2 (no horizontal scroll):** Given each A11Y-1 screen at 360×740, Then `document.documentElement.scrollWidth <= 360`. Tables become cards below 1024 px, and the product sub-nav wraps to 2 × 2.
+- **A11Y-3 (keyboard journey, metric 5):** Given SA at 360 px with keyboard only, When they create a category and activate it, create a product in it, add 2 variants (price and MRP), upload 1 image with alt text, receive 10 units for one variant and activate the product, Then every step completes without a pointer, and the product page shows "Active" and "Live on the shop".
+- **A11Y-4 (labels):** Given each form, Then `getByLabel` resolves every field named in §4–§12 ("Product name", "Tamil name (optional)", "Category", "SKU", "Price (₹)", "MRP (₹)", "Low-stock alert at", "Alt text", "Choose an image", "Quantity received", "Note"). Required fields carry `aria-required="true"` or `required`, and the visible label says "(optional)" on optional ones. Specification rows are fieldsets with legends "Specification {n}". Every icon-only button has a name that includes its target ("Move image 2 up", "Remove specification 3", "Activate variant BRS-KV-12").
+- **A11Y-5 (errors and summary):** Given the product form submitted with an empty name and no category, Then an ErrorSummary with `role="alert"` reads "Fix 2 problems to save" and links to both fields. Each field has `aria-invalid="true"` and an `aria-describedby` error with an icon and text, and focus is on the first invalid field. Activating a summary link focuses its field. Given a single error, Then no summary shows and focus is on that field. Given price ₹500 and MRP ₹400, Then "Price can't be more than the MRP." shows on Price, and both fields are `aria-invalid`.
+- **A11Y-6 (focus after actions):** Given SA, When a product is created, Then the variants page loads with focus on the h1 and the toast text in the polite region. When an edit is saved, Then focus stays on "Save changes". When a variant is created, Then focus is on "Activate variant {SKU}". When a product is activated or deactivated, Then focus is on "Shop status". When an image is hidden, Then focus is on the next image heading. When stock is received, Then focus is on "Stock received". No action leaves focus on `body`.
+- **A11Y-7 (file input):** Given the image manager, Then the file input is a native `input[type=file]` reachable by Tab, with accessible name "Choose an image" and the type/size/dimension helper in its description. A visible focus ring shows on its styled label. Choosing the 6 MB file, the .gif or the 600 × 400 image shows the matching §6 error linked to the input with `aria-invalid`. Upload is refused until alt text is 3 or more characters. During upload, the button has `aria-busy="true"`.
+- **A11Y-8 (reorder without drag):** Given 3 images, When the user activates "Move image 3 up" with the keyboard, Then the order saves, the live region says "Image 3 moved to position 2.", and focus is on that image's move button at its new position. "Make image 2 the main image" moves it to position 1 with Badge "Main image". The first image has no "Move up" and the last has no "Move down". No interaction needs dragging (WCAG 2.5.7).
+- **A11Y-9 (targets):** Given 360 px, Then every button, link, checkbox, select, file-input label and sub-nav item measures at least 44 × 44 px (primary buttons 48 px tall), with no two targets overlapping.
+- **A11Y-10 (contrast and non-colour cues):** Given all screens, Then text meets 4.5:1 and borders and focus rings meet 3:1 (ui-reference tokens only, no gold-400/500 text on ivory). Active/Inactive, stock status, checklist items and visibility each show text plus an icon, never colour alone. Focus is visible (2 px maroon-700, 2 px offset).
+- **A11Y-11 (dialogs):** Given any ConfirmDialog (activate, deactivate, hide image, receive, leave unsaved), When it opens, Then focus is inside it, the background is inert, the title names the item ("Deactivate BRS-KV-12?"), Escape cancels with no change, and focus returns to the trigger. On confirm, focus moves as in A11Y-6.
+- **A11Y-12 (conflict):** Given two SA sessions editing the same variant, When session B saves after A, Then B sees a `role="alert"` ConflictAlert with focus on its heading, the differing field listed with "theirs" and "yours", and B's typed values still in the fields. "Load their version" shows A's values. "Save my version" saves B's values and adds one more audit entry.
+- **A11Y-13 (IO read-only):** Given IO on any catalogue page, Then there are 0 `input`, `textarea`, `select` or file inputs and 0 buttons named Save, Create, Activate, Deactivate, Upload, Hide, Move or Edit. Values are in `dl`/table text, the "View only" note is present, the History link is absent, and `/history` and `/new` return the 403 page. "Receive stock" links are present and work.
+- **A11Y-14 (Tamil-ready):** Given a product with a Tamil name and a variant with a Tamil label, Then each Tamil input and each displayed Tamil value has `lang="ta"`, and long Tamil values wrap without horizontal scroll at 360 px.
+- **A11Y-15 (headings and titles):** Given each screen, Then there is exactly one h1, sections are h2 in visual order, and `document.title` is "{Page} · Admin · Sannidhi" (for example "Brass kuthu vilakku · Variants · Admin · Sannidhi"). The sub-navs are `nav` landmarks with unique labels, and the current link has `aria-current="page"`.
+- **A11Y-16 (live regions and reduced motion):** Given a list filter change, image move, upload or receipt, Then the result is announced through the single polite region (or `role="alert"` for errors). Under `reducedMotion: 'reduce'`, transitions compute to ≤ 0.01 s and progress shows the text "Loading…" / "Uploading…".
+- **A11Y-17 (idempotent receive):** Given the receive dialog, When "Add to stock" is activated twice quickly or the request is retried with the same key, Then exactly one ledger row is added, the success box shows the server's on-hand figure, and a replay shows "This receipt was already recorded. It was not counted twice."
+- **A11Y-18 (money inputs):** Given "Price (₹)", Then it has `inputmode="decimal"` and 16 px text. "1,799.50" saves as ₹1,799.50 (179950 paise). "17.999" and "abc" show "Enter a price in rupees, like 1799 or 1799.50."
+- **A11Y-19 (unsaved changes):** Given a dirty product form, When the user follows the "Variants" sub-nav link, Then a ConfirmDialog "Leave without saving?" opens with focus on "Stay". "Stay" keeps the values, and "Leave" navigates.
+
+## 15. UX decisions for Raja (recommendation first)
+- **D6 Activation prerequisites.** Recommend: block activation only without an active variant (already a rule). A missing image, an inactive category or zero stock show as warnings in the checklist and confirm dialog, and do not block. Alternative: also require at least 1 image with alt text (server-enforced).
+- **D7 Edit conflicts.** Recommend optimistic concurrency via `updated_at`: if someone else saved first, nothing is overwritten silently. The second person sees what changed and chooses "Load their version" or "Save my version". Alternative: last save wins (simpler, risks lost price edits).
+- **D8 Hiding things that are live.** Recommend: allow deactivating a product's last active variant, or a category with live products, after a confirm dialog that states the effect ("{n} live products will disappear from the shop"). Alternative: block until the products are moved or deactivated first.
+- **D9 SKU changes.** Recommend: SKU editable until the variant's first stock receipt, then locked (to fix a typo afterwards, deactivate the variant and create a new one). Alternative: always editable (ledger and links keep the variant id, but printed labels and shared `?variant=` links break).
+
+## 16. Notes for other roles
+- **Architect:**
+  - N1: Conflict check needs `expected_updated_at` on every update service and a `CONFLICT` 409 code. The image reorder needs a batch update with the same check.
+  - N2: History needs the actor's email/display name. SA must be able to read it (profiles RLS), or the audit entry stores it.
+  - N3: `product_images.is_active` defaults to **true** in 02, unlike the intent's "new rows start inactive". The designer assumes an uploaded image is live at once (alt text is required first). Confirm or change.
+  - N4: The 8-image limit counts active images. Hidden ones don't count. Confirm the server enforces it (`IMAGE_LIMIT`).
+  - N5: Error codes proposed: `SLUG_TAKEN`, `SKU_TAKEN`, `CATEGORY_DEPTH`, `PRODUCT_NO_ACTIVE_VARIANT`, `IMAGE_LIMIT`, `CONFLICT`, `FORBIDDEN`.
+  - N6: The receive page shows on-hand "before/after" as an estimate, then the server's figure.
+  - N7: The D4 lock needs "has receipts" in the variant read.
+  - N8: The stock filter on lists needs the staff stock status per variant/product.
+  - N9: Category image upload follows the same bucket rules as product images.
+- **Tester:** use the accessible names in §4–§14 as locators. Every save, upload and receive test is `@writes`. Assert that no stock number appears in public pages after admin edits (02 AC-13 unchanged).
+- **Builder:**
+  - Replace `ComingSoon` on `/admin/catalogue` and `/admin/inventory` only.
+  - Keep the 01 table→card pattern.
+  - Never render a disabled primary button as the only explanation of a rule.
+  - No drag-and-drop library in 03a.
+
 
 ---
 
