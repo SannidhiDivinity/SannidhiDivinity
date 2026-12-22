@@ -287,7 +287,7 @@ isOneToOne: false
             }[]
                            },
 "reorder_product_images":
-{ Args: { "p_expected_ids": string[],"p_new_ids": string[],"p_product_id": string }; Returns: undefined
+{ Args: { "p_expected_ids": (string)[],"p_new_ids": (string)[],"p_product_id": string }; Returns: undefined
                            },
 "reserve_stock":
 { Args: { "p_idempotency_key"?: string,"p_lines": Json,"p_reference": string }; Returns: {
