@@ -1,5 +1,5 @@
 # Product: Sannidhi
-Owner: Raja · Mode: new · Status: approved · Updated: 2026-12-20
+Owner: Raja · Mode: new · Status: approved · Updated: 2026-12-22
 
 ## Vision
 One trusted, mobile-first place for Tamil Nadu families to buy authentic pooja products, get the right pooja kit for an occasion, and book a priest, without visiting several shops or relying on word of mouth.
@@ -28,4 +28,7 @@ Assembling the right items for a pooja means knowing the full list, visiting sev
 - Native mobile app (the API is built so one can reuse it later).
 - Marketplace of third-party sellers.
 - Live video poojas.
-- Until Raja decides: cash on delivery, pincode rules, wishlist, ratings.
+- Cash on delivery (not at launch; Raja 2026-12-22).
+- Delivery outside Chennai at launch (Chennai only; admin adds more areas later).
+- SMS and WhatsApp notifications at launch (email only).
+- Wishlist and star ratings (not in the first release).

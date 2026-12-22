@@ -8,12 +8,12 @@ Updated: 2026-12-22 · Architecture lock: 03a-admin-catalogue · Schema lock: 03
 | 03a | admin-catalogue | Admin CRUD for categories, products, variants and images; single price edits; activation rules; catalogue audit entries; receive stock | Fulfilment accuracy | 02 | admin screens, same tables as 02, audit_log | yes (schema: audit triggers) | — | R1 | in-progress |
 | 03b | stock-ops-pricing | Stock adjust with fixed reasons, stock history view, low-stock list, bulk price update (all-or-nothing) | Fulfilment accuracy | 03a | stock_movements, inventory functions, admin screens | yes (schema) | — | R1 | planned |
 | 04 | poojas-kits | Poojas, kits, tiers, both pricing modes (fixed / calculated ± discount), components, margin check, kit availability, admin kit CRUD | Kit share of orders | 02, 03a | poojas, kits, kit_tiers, kit_tier_components, admin | yes (schema) | — | R2 | planned |
-| 05 | cart-checkout-payments | Cart, reservations with expiry, Razorpay test mode, webhook idempotency, order confirmation | Orders/week | 02, 04 | carts, orders, payments | yes (schema) | — | R2 | blocked on decisions (COD, pincodes) |
-| 06 | priest-booking | Priests, expertise, areas, availability, request + hold, confirm/decline, refund or offer another priest | Bookings confirmed | 01, 05 | priests, bookings, booking_offers | yes (schema) | — | R3 | blocked on decisions (advance, hold expiry) |
-| 07 | accounts-fulfilment | My orders, tracking, reorder, my bookings, cancel/reschedule; admin pack, dispatch, returns; SMS | Fulfilment accuracy | 05, 06 | orders, shipments, account screens | no | — | R3 | planned |
+| 05 | cart-checkout-payments | Cart, reservations with expiry, Razorpay test mode, webhook idempotency, order confirmation | Orders/week | 02, 04 | carts, orders, payments | yes (schema) | — | R2 | planned (decisions made 2026-12-22: no COD, Chennai only, 15 min stock hold; pincode list open) |
+| 06 | priest-booking | Priests, expertise, areas, availability, request + hold, confirm/decline, refund or offer another priest | Bookings confirmed | 01, 05 | priests, bookings, booking_offers | yes (schema) | — | R3 | planned (decisions made 2026-12-22: 25% advance, 24 h hold, full refund if alternative declined) |
+| 07 | accounts-fulfilment | My orders, tracking, reorder, my bookings, cancel/reschedule; admin pack, dispatch, returns; email notifications (SMS later) | Fulfilment accuracy | 05, 06 | orders, shipments, account screens | no | — | R3 | planned |
 | 08 | launch-hardening | SEO, sitemaps, image optimisation, accessibility pass, backup drill, security review, live keys | — | all | cross-cutting | no | — | R3 | planned |
 
-Later: wishlist, ratings, WhatsApp, Tamil UI.
+Later: wishlist, ratings, SMS, WhatsApp, more delivery areas, Tamil UI.
 
 ## Releases
 Every release passes the Release & regression policy (architecture.md). Records and evidence live in sdlc/releases/.
