@@ -1017,6 +1017,8 @@ export const messages = {
       tryAgain: 'Try again',
       serverError: 'Something went wrong and the stock was not changed. Please try again.',
       forbidden: "You don't have permission to adjust stock.",
+      sessionEnded: 'Your session has ended. Sign in again in a new tab, then try again.',
+      noteCount: (n: number) => `${n} of 200 characters`,
     },
     history: {
       title: 'Stock history',
