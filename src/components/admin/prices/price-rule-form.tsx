@@ -136,6 +136,7 @@ export function PriceRuleForm({ filter, raw, errors: serverErrors, onEdit, busy 
         id={modeId}
         name="mode"
         legend={r.changeType}
+        required
         options={[
           { value: 'percent', label: r.byPercent },
           { value: 'amount', label: r.byRupees },
@@ -154,6 +155,7 @@ export function PriceRuleForm({ filter, raw, errors: serverErrors, onEdit, busy 
           id={dirId}
           name="direction"
           legend={r.direction}
+          required
           options={[
             { value: 'up', label: r.increase },
             { value: 'down', label: r.decrease },

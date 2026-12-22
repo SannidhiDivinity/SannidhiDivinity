@@ -174,8 +174,10 @@ export function BulkPricesWorkspace({ filter, raw, ruleErrors, categories, selec
       </div>
 
       {preview.kind === 'ok' ? (
-        <section aria-label={t.steps.preview} aria-busy={busy ? 'true' : undefined} className={cn('flex flex-col gap-2', busy && 'opacity-60')}>
+        <section aria-label={t.steps.preview} aria-busy={busy ? 'true' : undefined} className="flex flex-col gap-2">
           {applied ? null : <p className="text-small text-ink-600">{t.steps.stepOf(3)}</p>}
+          {/* Busy: aria-busy, a static 2 px gold bar and "Loading"; never opacity on text (contrast kept, A11Y-1). */}
+          {busy ? <div aria-hidden="true" className="h-0.5 w-full rounded-full bg-gold-400" /> : null}
           {busy ? <p className="font-semibold text-ink-900">{messages.common.loading}</p> : null}
           <PricePreview
             rows={preview.rows}

@@ -665,3 +665,16 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Uncertain] Designer: Part B §3 "each half width (≥ 156 px at 360)" should read "half the card width (≥ 140 px at 360 inside a card)" or similar. The inventory and low-stock rows (§3, §6) have the same card padding; their tests pin only ≥ 44 px.
   - The CI timeout itself (e2e job 15 min) is the separate "CI e2e shards" blocker above. These fixes do not shorten the job much.
 - Next: builder: B1–B3. Orchestrator: commit the test fixes (`test:`) with the builder's fixes, then rerun CI e2e (ideally after the shard change so the full suite reports).
+
+#### builder · a11y fixes B1–B3 · 2026-12-22
+- Read: CLAUDE.md, architecture.md, this plan's latest entries (tester · e2e failures 2860e02: B1–B3), `price-preview.tsx`, `bulk-prices-workspace.tsx`, `price-rule-form.tsx`, `radio-group.tsx`, `movement-list.tsx`, `busy-region.tsx` (03a, read only).
+- Produced (source only; no test paths edited):
+  - B1 `src/components/admin/prices/price-preview.tsx`: no `opacity-60` on the stale table; rows dim with `(!isIn || stale) && 'text-ink-600'`. Banner and announcements unchanged. `bulk-prices-workspace.tsx`: the preview section's `busy && 'opacity-60'` removed; busy now shows a static 2 px gold bar (aria-hidden, the 02/BusyRegion pattern) plus the existing "Loading" text; `aria-busy` kept.
+  - B2 `src/components/admin/prices/price-rule-form.tsx`: `required` on the "Change type" and "Direction" `RadioGroup`s; form keeps `noValidate`.
+  - B3 `src/components/admin/inventory/movement-list.tsx`: Change, After, Reason, Reference and By cells each hold one `<dl>` (`max-lg:flex max-lg:flex-col max-lg:gap-0.5`) with `<dt className={cardLabel}>` (still `lg:hidden`) and `<dd>`; those tds no longer carry the flex stacking (new `fieldCell`). When/Type cells, 7 headers, caption, h3, sr-only "none" and SignedQuantity unchanged. 5 dt / 5 dd per card.
+- Results: `npm run lint` 0 errors · `npm run typecheck` 0 errors · `npm run test` 3767/3767 across 139 files (PricePreview 40, PriceRuleForm 37, MovementList 9 green) · `npm run build` exit 0. Not run here: `test:db` (no SQL change), `test:e2e` (no Docker / Supabase stack); CI e2e is the proof for failures 1, 3 and 4b.
+- State: B1–B3 done, not committed.
+- Assumptions / open issues:
+  - [Likely] Stale rows' result-column colours (`text-error` on problem rows, `text-success` on change rows) still override ink-600 on that span; both are AA-contrast tokens, so no opacity-style failure.
+  - [Uncertain] 03a `BusyRegion` (`busy-region.tsx`) still uses `opacity-60` on its children while busy; same contrast pattern but out of 03b scope and not hit by any current axe state. Flag for a later 03a/08 a11y pass.
+- Next: orchestrator commits tester fixes (`test:`) and these (`build:`), then reruns CI e2e.

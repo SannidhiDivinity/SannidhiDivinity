@@ -15,6 +15,9 @@ const reasons = messages.adminInventory.reasons;
 
 const COLUMNS = [t.columns.when, t.columns.type, t.columns.change, t.columns.after, t.columns.reason, t.columns.reference, t.columns.by];
 const cell = 'px-3 py-3 align-top max-lg:flex max-lg:flex-col max-lg:gap-0.5 max-lg:p-0';
+/** A labelled cell: the card stacking lives on its <dl> (label as <dt>, value as <dd>), not on the td. */
+const fieldCell = 'px-3 py-3 align-top max-lg:p-0';
+const fieldList = 'max-lg:flex max-lg:flex-col max-lg:gap-0.5';
 const cardLabel = 'text-small text-ink-600 lg:hidden';
 
 function Empty() {
@@ -54,37 +57,47 @@ function MovementRow({ row }: { row: StockMovementRow }) {
         </time>
       </td>
       <td className={cn(cell, 'max-lg:hidden')}>{types[row.type]}</td>
-      <td className={cell}>
-        <span className={cardLabel}>{t.columns.change}</span>
-        <span className="flex flex-col gap-1">
-          {row.onHandDelta !== 0 ? <SignedQuantity value={row.onHandDelta} label={t.onHand} kind="onHand" /> : null}
-          {row.reservedDelta !== 0 ? <SignedQuantity value={row.reservedDelta} label={t.reserved} kind="reserved" /> : null}
-        </span>
+      <td className={fieldCell}>
+        <dl className={fieldList}>
+          <dt className={cardLabel}>{t.columns.change}</dt>
+          <dd className="flex flex-col gap-1">
+            {row.onHandDelta !== 0 ? <SignedQuantity value={row.onHandDelta} label={t.onHand} kind="onHand" /> : null}
+            {row.reservedDelta !== 0 ? <SignedQuantity value={row.reservedDelta} label={t.reserved} kind="reserved" /> : null}
+          </dd>
+        </dl>
       </td>
-      <td className={cell}>
-        <span className={cardLabel}>{t.columns.after}</span>
-        <span className="text-ink-900">{t.afterLine(row.onHandAfter, row.reservedAfter)}</span>
+      <td className={fieldCell}>
+        <dl className={fieldList}>
+          <dt className={cardLabel}>{t.columns.after}</dt>
+          <dd className="text-ink-900">{t.afterLine(row.onHandAfter, row.reservedAfter)}</dd>
+        </dl>
       </td>
-      <td className={cn(cell, '[overflow-wrap:anywhere]')}>
-        <span className={cardLabel}>{t.columns.reason}</span>
-        {reasonLabel || row.note ? (
-          <span className="flex flex-col">
-            {reasonLabel ? <span className="text-ink-900">{reasonLabel}</span> : null}
-            {row.note ? <span className="text-ink-600">{row.note}</span> : null}
-          </span>
-        ) : (
-          <span>
-            <Empty />
-          </span>
-        )}
+      <td className={cn(fieldCell, '[overflow-wrap:anywhere]')}>
+        <dl className={fieldList}>
+          <dt className={cardLabel}>{t.columns.reason}</dt>
+          {reasonLabel || row.note ? (
+            <dd className="flex flex-col">
+              {reasonLabel ? <span className="text-ink-900">{reasonLabel}</span> : null}
+              {row.note ? <span className="text-ink-600">{row.note}</span> : null}
+            </dd>
+          ) : (
+            <dd>
+              <Empty />
+            </dd>
+          )}
+        </dl>
       </td>
-      <td className={cn(cell, 'font-mono text-small [overflow-wrap:anywhere]')}>
-        <span className={cn(cardLabel, 'font-sans')}>{t.columns.reference}</span>
-        <span className="text-ink-900">{row.reference ? row.reference : <Empty />}</span>
+      <td className={cn(fieldCell, 'font-mono text-small [overflow-wrap:anywhere]')}>
+        <dl className={fieldList}>
+          <dt className={cn(cardLabel, 'font-sans')}>{t.columns.reference}</dt>
+          <dd className="text-ink-900">{row.reference ? row.reference : <Empty />}</dd>
+        </dl>
       </td>
-      <td className={cn(cell, '[overflow-wrap:anywhere]')}>
-        <span className={cardLabel}>{t.columns.by}</span>
-        <span className="text-ink-900">{actorText(row)}</span>
+      <td className={cn(fieldCell, '[overflow-wrap:anywhere]')}>
+        <dl className={fieldList}>
+          <dt className={cardLabel}>{t.columns.by}</dt>
+          <dd className="text-ink-900">{actorText(row)}</dd>
+        </dl>
       </td>
     </tr>
   );

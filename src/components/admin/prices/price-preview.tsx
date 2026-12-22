@@ -473,7 +473,7 @@ export function PricePreview({ rows, rule, filter, idempotencyKey, stale = false
         </Select>
       </div>
 
-      <table className={cn('w-full border-collapse text-left max-lg:contents', stale && 'opacity-60')}>
+      <table className="w-full border-collapse text-left max-lg:contents">
         <caption className="sr-only">{p.caption(rows.length)}</caption>
         <thead className="max-lg:sr-only">
           <tr className="border-b border-line-strong">
@@ -496,7 +496,8 @@ export function PricePreview({ rows, rule, filter, idempotencyKey, stale = false
                 hidden={!matchesShow(r)}
                 className={cn(
                   'border-b border-line-soft max-lg:flex max-lg:flex-col max-lg:gap-2 max-lg:rounded-card max-lg:border-0 max-lg:bg-ivory-100 max-lg:p-4',
-                  !isIn && 'text-ink-600',
+                  // Stale or excluded rows are dimmed with ink-600 text, never opacity (contrast kept, A11Y-1).
+                  (!isIn || stale) && 'text-ink-600',
                 )}
               >
                 <td className={cell}>
