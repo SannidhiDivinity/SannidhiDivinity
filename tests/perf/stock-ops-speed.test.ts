@@ -28,6 +28,8 @@
 //   pages /admin, /admin/inventory/low-stock, the HIST history page  ≤ 500 ms TTFB
 //   /admin/catalogue/prices with the 500-row preview in the URL          ≤ 1 500 ms TTFB
 // Every case must return rows / show its data, so no case can pass by doing no work.
+// The seed analyzes public.stock_movements only, never public.products / public.product_variants (02 AC-30 reads
+// their last_analyze).
 // Evidence: test-results/perf/stock-ops-perf.json {commit, runner, method, budgets, seed, results[…]}.
 //
 // Builder contract: none beyond the shipped code. The CI `perf` job keeps exporting DB_URL, NEXT_PUBLIC_SUPABASE_URL
@@ -242,8 +244,11 @@ async function seedStockOps(): Promise<void> {
       [seed.bulkCategoryId],
     )
   ).rows.map((r) => r.id);
+  // Only the ledger is analyzed here. Never `analyze` public.products or public.product_variants: the approved 02
+  // test (volume-seed.test.ts AC-30) checks their last_analyze falls inside the volume seed run, and this file runs
+  // after the shared seed. The 500 bulk variants (~10 % of the table) are found through the category / product_id
+  // indexes and autovacuum may refresh their stats (last_autoanalyze, not last_analyze).
   await owner.query('analyze public.stock_movements');
-  await owner.query('analyze public.product_variants');
   seed.seedMs = Math.round(performance.now() - t0);
 }
 
