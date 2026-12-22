@@ -434,6 +434,132 @@ test.describe('as inventory_operator', () => {
   });
 });
 
+// --------------------------------------------------------------------------------------------- step 23: 03a touch-ups
+// Part B §9 (variants list, receive page), §3 row-link layout, §1 back links / variant stock nav; P6; AC-37.
+// Builder contract (unit: tests/unit/admin/stock-touchups-pages.test.tsx): every row of the 03a variants list holds
+// "Receive stock for {SKU}" (unchanged), "Adjust stock for {SKU}" and "Stock history for {SKU}", all with
+// ?from=product; SA's "Edit" and toggle stay above them on mobile. The receive page shows the variant stock nav
+// "Stock actions for {SKU}" with "Receive" current and its back link follows `from` (P6). Rows are located by this
+// run's SKUs only, so rows other parallel tests add never match.
+const productOf = (variant: { productId: string }) => Object.values(s.products).find((p) => p.id === variant.productId)!;
+const stockNav = (page: Page, sku: string) => main(page).getByRole('navigation', { name: STOCK_NAV.label(sku), exact: true });
+const withFrom = (path: string, from?: string) => `${path}${from ? `?from=${from}` : ''}`;
+const box = async (l: Locator) => (await l.boundingBox())!;
+
+test.describe('step 23 variants list and receive page (Part B §9, P6, AC-37)', () => {
+  test.describe('as store_admin', () => {
+    test.use({ storageState: storageStatePath('store_admin') });
+
+    test('Part B §9 variants list "Adjust stock for {SKU}" → adjust page with from=product; back link and ResultBox return to the product', W, async ({ page }) => {
+      const v = s.variants.grl;
+      const product = productOf(v);
+      const res = await page.goto(paths.variants(product.id));
+      expect(res?.status()).toBe(200);
+      const rows = main(page).locator('tbody > tr');
+      const n = await rows.count();
+      expect(n).toBeGreaterThan(1);
+      // AC-37: one receive link per variant; the new names never match the 03a counter
+      await expect(main(page).getByRole('link', { name: /^Receive stock for / })).toHaveCount(n);
+      await expect(main(page).getByRole('link', { name: /^Adjust stock for / })).toHaveCount(n);
+      await expect(main(page).getByRole('link', { name: /^Stock history for / })).toHaveCount(n);
+      await expect(main(page).getByRole('link', { name: LINKS.receiveName(v.sku), exact: true })).toHaveAttribute('href', withFrom(paths.receive(v.id), 'product'));
+      await expect(main(page).getByRole('link', { name: LINKS.historyName(v.sku), exact: true })).toHaveAttribute('href', withFrom(paths.stockHistory(v.id), 'product'));
+      const adjustLink = main(page).getByRole('link', { name: LINKS.adjustName(v.sku), exact: true });
+      await expect(adjustLink).toHaveAttribute('href', withFrom(paths.adjust(v.id), 'product'));
+
+      await adjustLink.click();
+      await page.waitForURL((u) => u.pathname === paths.adjust(v.id) && u.searchParams.get('from') === 'product');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1.adjust);
+      await expect(page).toHaveTitle(TITLES.adjust(v.sku));
+      await expect(main(page).getByRole('link', { name: product.name }).first()).toHaveAttribute('href', paths.variants(product.id));
+      await expect(stockNav(page, v.sku).getByRole('link', { name: STOCK_NAV.adjust, exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(stockNav(page, v.sku).getByRole('link', { name: STOCK_NAV.receive, exact: true })).toHaveAttribute('href', withFrom(paths.receive(v.id), 'product'));
+
+      await fillAdjust(page, 'down', '1', 'damaged');
+      await confirmButton(await review(page, 'down', 1, v.sku), 'down').click();
+      const result = resultBox(page);
+      await expect(result).toContainText(ADJUST.stockAdjusted);
+      await expect(result.getByRole('link', { name: ADJUST.viewHistory, exact: true })).toHaveAttribute('href', withFrom(paths.stockHistory(v.id), 'product'));
+      await expect(result.getByRole('link', { name: ADJUST_TEXT.backTo(product.name), exact: true })).toHaveAttribute('href', paths.variants(product.id));
+      await expect.poll(async () => (await adjusts(v.id)).length).toBe(1);
+    });
+
+    test('Part B §9 / §3 at 360 px: Edit and the toggle above; Receive full width, then Adjust + History side by side (≥ 156 × 48), no sideways scroll', W, async ({ page }) => {
+      const v = s.variants.grl;
+      const product = productOf(v);
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.goto(paths.variants(product.id));
+      const row = main(page).locator('tbody > tr').filter({ has: page.getByRole('link', { name: LINKS.receiveName(v.sku), exact: true }) });
+      await expect(row).toHaveCount(1);
+      const receive = await box(row.getByRole('link', { name: LINKS.receiveName(v.sku), exact: true }));
+      const adjust = await box(row.getByRole('link', { name: LINKS.adjustName(v.sku), exact: true }));
+      const history = await box(row.getByRole('link', { name: LINKS.historyName(v.sku), exact: true }));
+      const edit = await box(row.getByRole('link', { name: /^Edit\b/ }).first());
+      expect(edit.y + edit.height, 'Edit above the stock links').toBeLessThanOrEqual(receive.y + 1);
+      expect(adjust.y, 'Adjust below Receive').toBeGreaterThanOrEqual(receive.y + receive.height - 1);
+      expect(Math.abs(adjust.y - history.y), 'Adjust and History on one line').toBeLessThanOrEqual(2);
+      expect(history.x).toBeGreaterThan(adjust.x);
+      for (const [name, b] of [['Adjust', adjust], ['History', history]] as const) {
+        expect(b.width, `${name} width`).toBeGreaterThanOrEqual(156);
+        expect(b.height, `${name} height`).toBeGreaterThanOrEqual(48);
+      }
+      expect(receive.height).toBeGreaterThanOrEqual(48);
+      expect(receive.width, 'Receive spans both half-width links').toBeGreaterThanOrEqual(history.x + history.width - adjust.x - 2);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    });
+
+    test('Part B §9 / P6 receive page: stock nav with "Receive" current, `from` carried; back link per from; 03a title and h1 unchanged', W, async ({ page }) => {
+      const v = s.variants.grl;
+      const product = productOf(v);
+      // default (from inventory)
+      let res = await page.goto(paths.receive(v.id));
+      expect(res?.status()).toBe(200);
+      await expect(page).toHaveTitle('Receive stock · Admin · Sannidhi');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Receive stock');
+      let nav = stockNav(page, v.sku);
+      await expect(nav.getByRole('link')).toHaveCount(3);
+      await expect(nav.getByRole('link', { name: STOCK_NAV.receive, exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(nav.getByRole('link', { name: STOCK_NAV.adjust, exact: true })).toHaveAttribute('href', paths.adjust(v.id));
+      await expect(nav.getByRole('link', { name: STOCK_NAV.history, exact: true })).toHaveAttribute('href', paths.stockHistory(v.id));
+      await expect(main(page).getByRole('link', { name: 'Inventory' }).first()).toHaveAttribute('href', paths.inventory);
+      await expect(main(page).getByRole('link', { name: /^Receive stock for / })).toHaveCount(0);
+
+      // from=product: the 03a entry point; the nav keeps the origin through to the adjust page
+      res = await page.goto(withFrom(paths.receive(v.id), 'product'));
+      expect(res?.status()).toBe(200);
+      await expect(main(page).getByRole('link', { name: product.name }).first()).toHaveAttribute('href', paths.variants(product.id));
+      nav = stockNav(page, v.sku);
+      await expect(nav.getByRole('link', { name: STOCK_NAV.receive, exact: true })).toHaveAttribute('aria-current', 'page');
+      await nav.getByRole('link', { name: STOCK_NAV.adjust, exact: true }).click();
+      await page.waitForURL((u) => u.pathname === paths.adjust(v.id) && u.searchParams.get('from') === 'product');
+      await expect(stockNav(page, v.sku).getByRole('link', { name: STOCK_NAV.adjust, exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(main(page).getByRole('link', { name: product.name }).first()).toHaveAttribute('href', paths.variants(product.id));
+
+      // from=low-stock (P6): "‹ Low stock"
+      await page.goto(withFrom(paths.receive(v.id), 'low-stock'));
+      await expect(main(page).getByRole('link', { name: /Low stock/ }).first()).toHaveAttribute('href', paths.lowStock);
+      await expect(stockNav(page, v.sku).getByRole('link', { name: STOCK_NAV.history, exact: true })).toHaveAttribute('href', withFrom(paths.stockHistory(v.id), 'low-stock'));
+    });
+  });
+
+  test.describe('as inventory_operator', () => {
+    test.use({ storageState: storageStatePath('inventory_operator') });
+
+    test('Part B §9 IO sees the stock links on the variants list (no Edit); "Stock history for {SKU}" opens history with from=product', W, async ({ page }) => {
+      const v = s.variants.grl;
+      const product = productOf(v);
+      await page.goto(paths.variants(product.id));
+      await expect(main(page).getByRole('link', { name: /^Edit\b/ })).toHaveCount(0);
+      await expect(main(page).getByRole('link', { name: LINKS.adjustName(v.sku), exact: true })).toHaveAttribute('href', withFrom(paths.adjust(v.id), 'product'));
+      await main(page).getByRole('link', { name: LINKS.historyName(v.sku), exact: true }).click();
+      await page.waitForURL((u) => u.pathname === paths.stockHistory(v.id) && u.searchParams.get('from') === 'product');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1.history);
+      await expect(stockNav(page, v.sku).getByRole('link', { name: STOCK_NAV.history, exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(main(page).getByRole('link', { name: product.name }).first()).toHaveAttribute('href', paths.variants(product.id));
+    });
+  });
+});
+
 async function noJsContext(browser: Browser) {
   return browser.newContext({ storageState: storageStatePath('store_admin'), javaScriptEnabled: false });
 }

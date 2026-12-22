@@ -4,7 +4,7 @@
 // previews / applies on those rows only, so it runs on ephemeral stacks only (zero growth; never hosted). Selections
 // are isolated by the run's own category id (or its SKU prefix), so rows other parallel tests add never match.
 // The hosted-safe view (no rule params) is catalogue-bulk-prices-readonly.spec.ts. The product History batch line
-// (AC-23 on screen) lands in step 23.
+// (AC-23 on screen, Part B §9) is the "step 23" describe at the end of this file.
 //
 // The 12 bulk variants at +10 % (tests/fixtures/admin-stock.ts BULK_VARIANTS; rounding to whole rupees, halves up):
 //   BA1 ₹100 / MRP ₹105 → ₹110 > MRP: PRICE_ABOVE_MRP ("Problem") unless MRP is ticked (MRP → ₹116)
@@ -21,7 +21,9 @@
 // DB reads are polled; toasts are not used for these results.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BULK_VARIANTS, plusPercentRounded } from '../../tests/fixtures/admin-stock';
-import { BULK, BULK_ERRORS, BULK_TEXT, H1 } from '../../tests/fixtures/admin-stock-copy';
+import { messages } from '../../src/lib/i18n/messages/en';
+import { SA_EMAIL } from '../../tests/fixtures/admin-stock';
+import { BATCH_LINE, BULK, BULK_ERRORS, BULK_TEXT, H1 } from '../../tests/fixtures/admin-stock-copy';
 import { storageStatePath } from '../../tests/fixtures/users';
 import {
   actionErrorCode,
@@ -437,3 +439,61 @@ test.describe('apply (AC-21–AC-24, A11Y-10, A11Y-11, FR-5)', () => {
   });
 });
 
+
+// --------------------------------------------------------------------------------------------- step 23: History
+// Builder contract (unit: tests/unit/server/product-history-batch.test.ts, AuditList-batch.test.tsx): each entry of
+// the product History page (`main ol > li`) written by a batch shows the second line "Bulk price update · ref
+// {first 8 of batch_id}" with the ref in <code> / .font-mono; other entries show no such line. Selection is this
+// run's beta product only (BB1–BB5 all change at +10 %), so rows written by parallel tests never appear here.
+test.describe('step 23 product History batch line (AC-23 on screen, Part B §9)', () => {
+  const hist = messages.adminCatalogue.history;
+  const BETA: Code[] = ['BB1', 'BB2', 'BB3', 'BB4', 'BB5'];
+
+  test('AC-23 / Part B §9 after an apply, History shows each batch entry with "Bulk price update · ref {8}"; a later single edit has no batch line', W, async ({ page }) => {
+    await openPreview(page);
+    await include(page, 'BA1').uncheck();
+    await confirmButton(await openConfirm(page, 11)).click();
+    await expect(resultBox(page)).toContainText(BULK_TEXT.successText(10));
+    await expect.poll(() => batchIdsOf()).toHaveLength(1);
+    const [batch] = await batchIdsOf();
+    const ref = batch.slice(0, 8);
+    const betaAudit = (await batchAudit(batch)).filter((a) => (a.details as { product_id?: string }).product_id === s.products.beta.id);
+    expect(betaAudit.map((a) => a.entity_id).sort()).toEqual(BETA.map((c) => v(c).id).sort());
+
+    const res = await page.goto(paths.history(s.products.beta.id));
+    expect(res?.status()).toBe(200);
+    const entries = main(page).locator('ol > li');
+    const batchEntries = entries.filter({ hasText: BATCH_LINE(ref) });
+    await expect(batchEntries).toHaveCount(BETA.length);
+    for (const code of BETA) {
+      const sku = v(code).sku;
+      const entry = batchEntries.filter({ hasText: `${hist.price(sku)} ` });
+      await expect(entry, code).toHaveCount(1);
+      await expect(entry).toContainText(rupees(v(code).pricePaise));
+      await expect(entry).toContainText(rupees(plusPercentRounded(v(code).pricePaise, 10)));
+      await expect(entry).toContainText(SA_EMAIL);
+      await expect(entry.locator('code, .font-mono').filter({ hasText: new RegExp(`^\\s*${ref}\\s*$`) })).toHaveCount(1);
+    }
+    await expect(main(page)).not.toContainText(batch); // the full id is never shown
+    await expect(entries.filter({ hasText: 'Bulk price update' })).toHaveCount(BETA.length);
+
+    // a single edit by the same SA (PostgREST, the 03a single-edit path's table write) → newest entry, no batch line
+    const bb1 = v('BB1');
+    const single = plusPercentRounded(bb1.pricePaise, 10) + 100;
+    const client = await storageClientAs('store_admin');
+    const { error } = await client.from('product_variants').update({ price_paise: single }).eq('id', bb1.id);
+    expect(error).toBeNull();
+    await page.reload();
+    const newest = entries.first();
+    await expect(newest).toContainText(`${hist.price(bb1.sku)} `);
+    await expect(newest).toContainText(rupees(single));
+    await expect(newest).toContainText(SA_EMAIL);
+    await expect(newest).not.toContainText('Bulk price update');
+    await expect(entries.filter({ hasText: 'Bulk price update' })).toHaveCount(BETA.length);
+    // alpha: only its 3 changed variants carry the batch line (BA1 was unticked, BA2 had "No change")
+    await page.goto(paths.history(s.products.alpha.id));
+    await expect(main(page).locator('ol > li').filter({ hasText: BATCH_LINE(ref) })).toHaveCount(3);
+    const alphaBatch = main(page).locator('ol > li').filter({ hasText: BATCH_LINE(ref) });
+    for (const code of ['BA1', 'BA2'] as const) await expect(alphaBatch.filter({ hasText: `${hist.price(v(code).sku)} ` }), code).toHaveCount(0);
+  });
+});
