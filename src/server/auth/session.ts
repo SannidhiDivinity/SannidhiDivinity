@@ -112,6 +112,17 @@ export async function adminPageTitle(section: AdminPageSection, title: string): 
 }
 
 /**
+ * The signed-in staff viewer when they may open `section` (and hold one of `roles`, when given), else null. Never
+ * redirects or throws: generateMetadata uses it so a refused page's title names nothing (03a AC-41, Part B §1).
+ */
+export async function staffViewer(section: AdminPageSection, roles?: readonly StaffRole[]): Promise<StaffCtx | null> {
+  const ctx = await staffContext();
+  if (!ctx || !canAccess(ctx.roles, section)) return null;
+  if (roles && !ctx.roles.some((r) => roles.includes(r))) return null;
+  return ctx;
+}
+
+/**
  * Guard for admin server actions (03a FR-3, C16). Never redirects or renders 403: actions return an
  * ActionResult, so refusals are thrown as AppError (UNAUTHENTICATED 401 / FORBIDDEN 403) for toActionError.
  * Roles are read from Postgres on every call (01 AC-13), never from JWT claims and never cached.

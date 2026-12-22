@@ -3,7 +3,7 @@
 // checklist and the Activate / Deactivate button. One blocker (no active variant, also enforced by the
 // database); everything else is a warning listed in the confirm dialog. The button is never disabled.
 import Link from 'next/link';
-import { useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { setProductActiveAction } from '@/app/admin/catalogue/actions';
 import type { ActionError } from '@/app/admin/_shared/action-result';
 import { messages } from '@/lib/i18n/messages/en';
@@ -11,7 +11,9 @@ import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { AlertIcon, CheckCircleIcon } from '@/components/ui/icons';
+import { useOptionalToast } from '@/components/ui/toast';
 import type { ProductReadiness, ProductVisibility } from '@/server/services/admin-catalogue';
+import { useRefresh } from './client-hooks';
 import { StatusBadge } from './status-badge';
 import { VisibilityLine } from './visibility-line';
 
@@ -45,6 +47,16 @@ export function ActivationPanel({ productId, productName, isActive, updatedAt, r
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
   const variantsLink = useRef<HTMLAnchorElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [focusTick, setFocusTick] = useState(0);
+  const toast = useOptionalToast();
+  const refresh = useRefresh();
+
+  // A11Y-6: after a confirmed change focus moves to "Shop status". Parent effects run after the dialog's own
+  // close effect (which returns focus to its trigger), so this one wins.
+  useEffect(() => {
+    if (focusTick > 0) heading.current?.focus();
+  }, [focusTick]);
 
   const productBase = `/admin/catalogue/products/${productId}`;
   const hasVariant = readiness.activeVariantCount > 0;
@@ -75,9 +87,32 @@ export function ActivationPanel({ productId, productName, isActive, updatedAt, r
     fd.set('active', String(active));
     fd.set('expectedUpdatedAt', updatedAt);
     startTransition(async () => {
-      const res = await setProductActiveAction(null, fd);
+      let res: Awaited<ReturnType<typeof setProductActiveAction>>;
+      try {
+        res = await setProductActiveAction(null, fd);
+      } catch {
+        setDialog(null);
+        setError({ code: 'INTERNAL', message: messages.adminCatalogue.errors.saveFailed });
+        return;
+      }
       setDialog(null);
-      if ('error' in res && res.error) setError(res.error);
+      if ('error' in res && res.error) {
+        if (res.error.code === 'PRODUCT_NEEDS_ACTIVE_VARIANT') {
+          setBlocked(true);
+          variantsLink.current?.focus();
+          return;
+        }
+        if (res.error.code === 'CONFLICT') {
+          // Part B §7 / §9: toggles reload to the latest version; nothing to merge.
+          setError({ code: 'CONFLICT', message: messages.adminCatalogue.conflict.reload });
+          refresh();
+          return;
+        }
+        setError(res.error);
+        return;
+      }
+      toast?.show({ message: active ? messages.adminCatalogue.product.activated(productName) : messages.adminCatalogue.product.deactivated(productName) });
+      setFocusTick((n) => n + 1);
     });
   }
 
@@ -106,7 +141,7 @@ export function ActivationPanel({ productId, productName, isActive, updatedAt, r
 
   return (
     <section aria-labelledby="shop-status-heading" className="flex flex-col gap-3 rounded-card border border-line-soft bg-white p-4">
-      <h2 id="shop-status-heading" className="font-serif text-h3 font-bold text-maroon-700">
+      <h2 ref={heading} tabIndex={-1} id="shop-status-heading" className="font-serif text-h3 font-bold text-maroon-700 focus:outline-none">
         {t.heading}
       </h2>
       <div className="flex flex-wrap items-center gap-2">

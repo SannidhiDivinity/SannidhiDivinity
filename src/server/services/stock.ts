@@ -90,3 +90,53 @@ export async function receiveStock(db: Db, input: ReceiveStockInput): Promise<Re
   if (!row) throw internalError('receive_stock returned no row');
   return { onHand: num(row.on_hand), reserved: num(row.reserved), available: num(row.available), replayed: row.replayed === true };
 }
+
+export type ReceiveVariant = {
+  variantId: string;
+  sku: string;
+  label: string;
+  labelTa: string | null;
+  variantIsActive: boolean;
+  productId: string;
+  productName: string;
+  productNameTa: string | null;
+  productIsActive: boolean;
+  onHand: number;
+  reserved: number;
+  lowStockThreshold: number;
+};
+
+type ReceiveRow = Row & {
+  product?: { id?: unknown; name?: unknown; name_ta?: unknown; is_active?: unknown } | null;
+  inventory_levels?: { on_hand?: unknown; reserved?: unknown } | { on_hand?: unknown; reserved?: unknown }[] | null;
+};
+
+/**
+ * Part B §11: the variant shown on the receive page (product, label, current figures), read with the caller's
+ * client (catalogue staff read the raw tables, 02 RLS as amended). null when not found.
+ */
+export async function getVariantForReceive(db: Db, variantId: string): Promise<ReceiveVariant | null> {
+  const { data, error } = await loose(db)
+    .from('product_variants')
+    .select('id, sku, label, label_ta, is_active, low_stock_threshold, product:products(id, name, name_ta, is_active), inventory_levels(on_hand, reserved)')
+    .eq('id', variantId)
+    .maybeSingle();
+  if (error) throw fromAdminPostgrest(error);
+  if (!data) return null;
+  const r = data as ReceiveRow;
+  const level = Array.isArray(r.inventory_levels) ? r.inventory_levels[0] : r.inventory_levels;
+  return {
+    variantId: str(r.id),
+    sku: str(r.sku),
+    label: str(r.label),
+    labelTa: strOrNull(r.label_ta),
+    variantIsActive: r.is_active === true,
+    productId: str(r.product?.id),
+    productName: str(r.product?.name),
+    productNameTa: strOrNull(r.product?.name_ta),
+    productIsActive: r.product?.is_active === true,
+    onHand: num(level?.on_hand),
+    reserved: num(level?.reserved),
+    lowStockThreshold: num(r.low_stock_threshold),
+  };
+}

@@ -3,7 +3,7 @@
 // is the main image. Reordering uses per-position buttons (no drag): each move is one moveImageAction call with
 // the order the page showed, announced politely. Inactive images are listed separately (store admin only).
 import Image from 'next/image';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react';
 import { moveImageAction, setImageActiveAction, updateImageAltAction } from '@/app/admin/catalogue/actions';
 import type { ActionError } from '@/app/admin/_shared/action-result';
 import { catalogueImageUrl } from '@/lib/catalogue/image-url';
@@ -15,7 +15,9 @@ import { Button, buttonBase, buttonVariants } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { AlertIcon, ChevronDownIcon, ChevronUpIcon, StarIcon } from '@/components/ui/icons';
 import { Textarea } from '@/components/ui/textarea';
+import { useOptionalToast } from '@/components/ui/toast';
 import type { AdminImage, AdminImageDetail } from '@/server/services/admin-catalogue';
+import { focusWhenReady, useRefresh } from './client-hooks';
 
 const t = messages.adminCatalogue.images;
 type Direction = 'up' | 'down' | 'main';
@@ -30,6 +32,7 @@ function Thumb({ image }: { image: AdminImage }) {
       width={image.width || 800}
       height={image.height || 800}
       sizes="160px"
+      unoptimized
       className="aspect-square w-full rounded-control bg-white object-contain"
     />
   );
@@ -46,29 +49,48 @@ function ErrorLine({ error }: { error: ActionError }) {
 
 function AltEditor({ productId, image, onDone }: { productId: string; image: AdminImage; onDone: (saved: boolean) => void }) {
   const [error, setError] = useState<ActionError | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const refresh = useRefresh();
+  const m = messages.adminCatalogue;
 
-  function submit(fd: FormData) {
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const alt = String(fd.get('altText') ?? '').trim();
+    // Part B §6 copy for the two length rules; the server re-checks (AltText 3–200).
+    if (alt.length < 3 || alt.length > 200) {
+      setFieldError(alt.length < 3 ? m.imageManager.altShort : m.imageManager.altLong);
+      return;
+    }
+    setFieldError(null);
     fd.set('id', image.id);
     fd.set('productId', productId);
     fd.set('expectedUpdatedAt', image.updatedAt);
     startTransition(async () => {
-      const res = await updateImageAltAction(null, fd);
-      if ('error' in res && res.error) setError(res.error);
-      else onDone(true);
+      try {
+        const res = await updateImageAltAction(null, fd);
+        if ('error' in res && res.error) {
+          if (res.error.code === 'CONFLICT') {
+            setError({ code: 'CONFLICT', message: m.conflict.reload });
+            refresh();
+          } else setError(res.error);
+        } else onDone(true);
+      } catch {
+        setError({ code: 'INTERNAL', message: m.errors.saveFailed });
+      }
     });
   }
 
   return (
-    <form action={submit} className="flex flex-col gap-2">
+    <form noValidate onSubmit={submit} className="flex flex-col gap-2">
       <Textarea
         label={t.altLabel}
         name="altText"
         defaultValue={image.altText}
-        minLength={3}
         maxLength={200}
-        required
-        error={error?.fieldErrors?.altText?.[0]}
+        aria-required="true"
+        error={fieldError ?? error?.fieldErrors?.altText?.[0]}
       />
       {error && !error.fieldErrors?.altText ? <ErrorLine error={error} /> : null}
       <div className="flex gap-2">
@@ -97,6 +119,8 @@ export function ImageList({ productId, images, canEdit }: { productId: string; i
   const [pending, startTransition] = useTransition();
   const focusAfter = useRef<{ id: string; direction: Direction } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  const toast = useOptionalToast();
+  const refresh = useRefresh();
 
   useEffect(() => {
     const target = focusAfter.current;
@@ -119,9 +143,17 @@ export function ImageList({ productId, images, canEdit }: { productId: string; i
     for (const i of active) fd.append('expectedIds', i.id);
     setError(null);
     startTransition(async () => {
-      const res = await moveImageAction(null, fd);
+      let res: Awaited<ReturnType<typeof moveImageAction>>;
+      try {
+        res = await moveImageAction(null, fd);
+      } catch {
+        setError({ code: 'INTERNAL', message: messages.adminCatalogue.errors.saveFailed });
+        return;
+      }
       if (!res.ok) {
+        // AC-38: a stale or impossible order reloads the latest order; the alert says so.
         setError(res.error);
+        refresh();
         return;
       }
       const order = Array.isArray(res.data) ? res.data : null;
@@ -139,10 +171,28 @@ export function ImageList({ productId, images, canEdit }: { productId: string; i
     fd.set('active', String(isActive));
     fd.set('expectedUpdatedAt', image.updatedAt);
     setError(null);
+    // A11Y-6: after a hide, focus moves to the next image's heading (or the section heading) once the list has
+    // reloaded without the hidden image.
+    const index = active.findIndex((i) => i.id === image.id);
+    const next = active[index + 1] ?? active[index - 1] ?? null;
     startTransition(async () => {
-      const res = await setImageActiveAction(null, fd);
+      let res: Awaited<ReturnType<typeof setImageActiveAction>>;
+      try {
+        res = await setImageActiveAction(null, fd);
+      } catch {
+        setHiding(null);
+        setError({ code: 'INTERNAL', message: messages.adminCatalogue.errors.saveFailed });
+        return;
+      }
       setHiding(null);
-      if ('error' in res && res.error) setError(res.error);
+      if ('error' in res && res.error) {
+        setError(res.error.code === 'CONFLICT' ? { code: 'CONFLICT', message: messages.adminCatalogue.conflict.reload } : res.error);
+        refresh();
+        return;
+      }
+      if (!isActive) {
+        focusWhenReady(next ? `[data-image-id="${next.id}"] h3` : '#images-on-shop', undefined, () => !listRef.current?.querySelector(`[data-image-id="${image.id}"]`));
+      }
     });
   }
 
@@ -191,12 +241,16 @@ export function ImageList({ productId, images, canEdit }: { productId: string; i
                       image={image}
                       onDone={(saved) => {
                         setEditing(null);
-                        if (saved) setAnnouncement(t.altSaved);
+                        if (saved) {
+                          if (toast) toast.show({ message: t.altSaved });
+                          else setAnnouncement(t.altSaved);
+                        }
+                        focusWhenReady(`[data-image-id="${image.id}"] [data-edit-alt]`);
                       }}
                     />
                   ) : (
                     <div className="flex flex-wrap gap-2">
-                      <Button variant="secondary" onClick={() => setEditing(image.id)}>
+                      <Button variant="secondary" data-edit-alt="" onClick={() => setEditing(image.id)}>
                         {t.editAlt}
                       </Button>
                       <Button variant="secondary" onClick={() => setHiding({ image, position: n })}>

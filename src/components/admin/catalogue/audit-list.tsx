@@ -32,6 +32,7 @@ function ChangeLine({ change, entry }: { change: HistoryChange; entry: HistoryEn
     );
   }
   if (entry.sku !== null) return <li>{change.new ? t.variantActivated(sku) : t.variantDeactivated(sku)}</li>;
+  if (entry.entityType === 'categories') return <li>{change.new ? t.categoryActivated : t.categoryDeactivated}</li>;
   return <li>{change.new ? t.productActivated : t.productDeactivated}</li>;
 }
 
