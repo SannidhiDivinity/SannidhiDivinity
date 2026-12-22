@@ -24,7 +24,10 @@ export type AdminCatalogueErrorCode =
   | 'SKU_LOCKED'
   | 'PRODUCT_NEEDS_ACTIVE_VARIANT'
   | 'IMAGE_LIMIT'
-  | 'IMAGE_INVALID';
+  | 'IMAGE_INVALID'
+  | 'ADJUST_BELOW_RESERVED'
+  | 'BULK_TOO_MANY'
+  | 'BULK_PRICE_INVALID';
 
 /** Stock function errors (02 migration 2): 409 with the same code and the affected variant ids. */
 export type StockErrorCode = 'INSUFFICIENT_STOCK' | 'VARIANT_UNAVAILABLE' | 'RELEASE_EXCEEDS_RESERVED' | 'IDEMPOTENCY_CONFLICT';
@@ -156,11 +159,61 @@ const ADMIN_CONSTRAINTS: Record<string, () => AppError> = {
     fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'mrp', adminCopy.priceAboveMrp),
   product_variants_price_paise_check: () =>
     fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'price', adminCopy.priceRange),
+  // 03b backstops (spec Part A §3): adjust_stock checks first, so these fire only on a direct write or a race.
+  stock_movements_adjust_reason: () => new AppError('VALIDATION_FAILED', 400, messages.api.errors.validation),
+  stock_movements_delta_shape: () => new AppError('VALIDATION_FAILED', 400, messages.api.errors.validation),
+  inventory_levels_reserved_bounds: () => new AppError('ADJUST_BELOW_RESERVED', 409, messages.adminInventory.errors.belowReserved),
 };
 
 const inventoryCopy = messages.adminInventory.errors;
+const bulkCopy = messages.adminCatalogue.bulkPrice.errors;
 
-const ADMIN_P0001: Record<string, () => AppError> = {
+// ----- 03b detail parsing (plan P5): JSON details are read defensively; only safe integers, uuids, SKU-shaped
+// strings and the four known row codes are kept, never raw text.
+
+function jsonDetail(details: string | null | undefined): Record<string, unknown> {
+  if (!details) return {};
+  try {
+    const parsed: unknown = JSON.parse(details);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Copies the safe-integer values of `from[src]` to `out[dst]`; anything else is dropped. */
+function pickInts(from: Record<string, unknown>, map: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [src, dst] of Object.entries(map)) {
+    const v = from[src];
+    if (typeof v === 'number' && Number.isSafeInteger(v)) out[dst] = v;
+  }
+  return out;
+}
+
+const SKU_RE = /^[A-Z0-9._-]{1,64}$/;
+export const BULK_ROW_CODES = ['PRICE_NOT_POSITIVE', 'PRICE_TOO_HIGH', 'MRP_TOO_HIGH', 'PRICE_ABOVE_MRP'] as const;
+export type BulkRowCode = (typeof BULK_ROW_CODES)[number];
+export type BulkInvalidRow = { variantId: string; sku?: string; code: BulkRowCode };
+
+function bulkInvalidRows(details: string | null | undefined): BulkInvalidRow[] {
+  const rows = jsonDetail(details).rows;
+  if (!Array.isArray(rows)) return [];
+  const out: BulkInvalidRow[] = [];
+  for (const r of rows as unknown[]) {
+    if (typeof r !== 'object' || r === null) continue;
+    const { variant_id: id, sku, code } = r as Record<string, unknown>;
+    if (typeof id !== 'string' || !UUID_RE.test(id)) continue;
+    if (typeof code !== 'string' || !(BULK_ROW_CODES as readonly string[]).includes(code)) continue;
+    const row: BulkInvalidRow = { variantId: id, code: code as BulkRowCode };
+    if (typeof sku === 'string' && SKU_RE.test(sku)) row.sku = sku;
+    out.push(row);
+  }
+  return out;
+}
+
+/** P5: every maker receives the PostgREST `details` string; the 03a makers ignore it. */
+const ADMIN_P0001: Record<string, (details: string | null | undefined) => AppError> = {
   NEW_ROW_INACTIVE: () => new AppError('VALIDATION_FAILED', 400, adminCopy.newRowInactive),
   PRODUCT_NEEDS_ACTIVE_VARIANT: () => new AppError('PRODUCT_NEEDS_ACTIVE_VARIANT', 409, adminCopy.productNeedsActiveVariant),
   SKU_LOCKED: () => fieldError('SKU_LOCKED', 409, adminCopy.skuLocked, 'sku'),
@@ -172,6 +225,27 @@ const ADMIN_P0001: Record<string, () => AppError> = {
   INVALID_QUANTITY: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'quantity', inventoryCopy.quantity),
   INVALID_REASON: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'note', inventoryCopy.note),
   INVALID_REFERENCE: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'reference', inventoryCopy.reference),
+  // 03b (spec Part A §3, FR-9)
+  INVALID_ADJUST_REASON: () =>
+    fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'reasonCode', inventoryCopy.reasonCode),
+  ADJUST_BELOW_RESERVED: (details) =>
+    new AppError('ADJUST_BELOW_RESERVED', 409, inventoryCopy.belowReserved, {
+      fieldErrors: { quantity: [inventoryCopy.belowReserved] },
+      ...pickInts(jsonDetail(details), { on_hand: 'onHand', reserved: 'reserved', max_decrease: 'maxDecrease' }),
+    }),
+  STOCK_CHANGED: (details) =>
+    new AppError(
+      'CONFLICT',
+      409,
+      inventoryCopy.stockChanged,
+      pickInts(jsonDetail(details), { on_hand: 'onHand', reserved: 'reserved', available: 'available' }),
+    ),
+  INVALID_RANGE: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'from_date', inventoryCopy.dateRange),
+  INVALID_PRICE_RULE: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'value', bulkCopy.invalidRule),
+  INVALID_SELECTION: () => new AppError('VALIDATION_FAILED', 400, bulkCopy.selectionChanged),
+  BULK_TOO_MANY: (details) => new AppError('BULK_TOO_MANY', 400, bulkCopy.tooMany, pickInts(jsonDetail(details), { count: 'count', max: 'max' })),
+  PRICES_CHANGED: (details) => new AppError('CONFLICT', 409, bulkCopy.pricesChanged, { variantIds: variantIdsFrom(details) }),
+  BULK_PRICE_INVALID: (details) => new AppError('BULK_PRICE_INVALID', 409, bulkCopy.invalidRows, { rows: bulkInvalidRows(details) }),
 };
 
 /** The §3 admin mapping only (constraint names, P0001 messages, 22023); null when the shared mapping applies. */
@@ -185,7 +259,7 @@ export function fromAdminCatalogueError(err: PostgrestLikeError): AppError | nul
   }
   if (code === 'P0001') {
     const make = Object.hasOwn(ADMIN_P0001, message) ? ADMIN_P0001[message] : undefined;
-    return make ? make() : null;
+    return make ? make(err.details) : null;
   }
   if (code === '22023') {
     return fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'q', adminCopy.queryLength);

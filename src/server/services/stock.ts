@@ -2,6 +2,8 @@
 // caller's user-scoped client: admin_stock_variants and receive_stock decide who may read or receive (SA, IO).
 // Stock figures always come from the database function, never from the submitted quantity.
 import 'server-only';
+import { istDayBounds } from '@/lib/catalogue/ist-time';
+import type { AdjustReason, LowStockQuery, MovementType, StockHistoryQuery } from '@/lib/validation/admin-stock';
 import type { StockStatus } from '@/lib/validation/catalogue';
 import { fromAdminPostgrest, internalError } from '@/server/http/errors';
 import { loose, type Row } from '@/server/services/admin-write';
@@ -139,4 +141,167 @@ export async function getVariantForReceive(db: Db, variantId: string): Promise<R
     reserved: num(level?.reserved),
     lowStockThreshold: num(r.low_stock_threshold),
   };
+}
+
+// ----- 03b stock adjust, history and low stock (spec Part A AC-1–AC-14, FR-2, G9, §5.3) -----
+
+/** Header read for the adjust and history pages (FR-2): the same read as the receive page. */
+export const getVariantForStock = getVariantForReceive;
+
+export type AdjustStockInput = {
+  variantId: string;
+  delta: number;
+  reasonCode: AdjustReason;
+  note: string | null;
+  expectedOnHand: number;
+  idempotencyKey: string;
+};
+
+export type AdjustResult = { onHand: number; reserved: number; available: number; replayed: boolean };
+
+/** AC-1/4/5: one adjust_stock call with the admin-adjust: key prefix; figures come from the function row. */
+export async function adjustStock(db: Db, input: AdjustStockInput): Promise<AdjustResult> {
+  const { data, error } = await loose(db).rpc('adjust_stock', {
+    p_variant_id: input.variantId,
+    p_delta: input.delta,
+    p_reason_code: input.reasonCode,
+    p_note: input.note,
+    p_expected_on_hand: input.expectedOnHand,
+    p_idempotency_key: `admin-adjust:${input.idempotencyKey}`,
+  });
+  if (error) throw fromAdminPostgrest(error);
+  const row = (Array.isArray(data) ? data[0] : data) as Row | undefined | null;
+  if (!row) throw internalError('adjust_stock returned no row');
+  return { onHand: num(row.on_hand), reserved: num(row.reserved), available: num(row.available), replayed: row.replayed === true };
+}
+
+export type ActorKind = 'staff' | 'former_staff' | 'system' | 'order';
+
+export type StockMovementRow = {
+  id: string;
+  createdAt: string;
+  type: MovementType;
+  quantity: number;
+  onHandDelta: number;
+  reservedDelta: number;
+  onHandAfter: number;
+  reservedAfter: number;
+  reasonCode: AdjustReason | null;
+  note: string | null;
+  reference: string | null;
+  actor: { kind: ActorKind; email: string | null };
+};
+
+function toMovementRow(r: Row): StockMovementRow {
+  return {
+    id: str(r.movement_id),
+    createdAt: str(r.created_at),
+    type: str(r.movement_type) as MovementType,
+    quantity: num(r.quantity),
+    onHandDelta: num(r.on_hand_delta),
+    reservedDelta: num(r.reserved_delta),
+    onHandAfter: num(r.on_hand_after),
+    reservedAfter: num(r.reserved_after),
+    reasonCode: strOrNull(r.reason_code) as AdjustReason | null,
+    note: strOrNull(r.note),
+    reference: strOrNull(r.reference),
+    actor: { kind: str(r.actor_kind) as ActorKind, email: strOrNull(r.actor_email) },
+  };
+}
+
+/**
+ * G9 / FR-2: reads `page`; a page past the last (no rows on page > 1) re-reads page 1 for the total, then the last
+ * page. At most 3 calls. Returns the rows, the total and the page shown (1 when there are no rows at all).
+ */
+async function readPaged(read: (offset: number) => Promise<Row[]>, page: number): Promise<{ rows: Row[]; total: number; page: number }> {
+  let rows = await read((page - 1) * STOCK_PAGE_SIZE);
+  if (rows.length > 0 || page === 1) return { rows, total: rows.length ? num(rows[0]?.total_count) : 0, page };
+  rows = await read(0);
+  const total = rows.length ? num(rows[0]?.total_count) : 0;
+  const last = Math.max(1, Math.ceil(total / STOCK_PAGE_SIZE));
+  if (last > 1) rows = await read((last - 1) * STOCK_PAGE_SIZE);
+  return { rows, total: rows.length ? num(rows[0]?.total_count) : total, page: rows.length ? last : 1 };
+}
+
+const pageOf = (p: number | undefined): number => (p && p > 0 ? p : 1);
+
+/** AC-8–AC-10: admin_stock_history, 25 per page, the type filter and IST day bounds. */
+export async function stockHistory(
+  db: Db,
+  variantId: string,
+  q: StockHistoryQuery,
+): Promise<{ items: StockMovementRow[]; total: number; page: number }> {
+  const bounds = istDayBounds(q.from_date, q.to_date);
+  const read = async (offset: number): Promise<Row[]> => {
+    const { data, error } = await loose(db).rpc('admin_stock_history', {
+      p_variant_id: variantId,
+      p_types: q.type ? [q.type] : null,
+      p_from: bounds.from,
+      p_to: bounds.to,
+      p_limit: STOCK_PAGE_SIZE,
+      p_offset: offset,
+    });
+    if (error) throw fromAdminPostgrest(error);
+    return (data ?? []) as Row[];
+  };
+  const { rows, total, page } = await readPaged(read, pageOf(q.page));
+  return { items: rows.map(toMovementRow), total, page };
+}
+
+export type LowStockRow = {
+  variantId: string;
+  sku: string;
+  label: string;
+  labelTa: string | null;
+  productId: string;
+  productName: string;
+  productNameTa: string | null;
+  onHand: number;
+  reserved: number;
+  available: number;
+  lowStockThreshold: number;
+  stockStatus: StockStatus;
+};
+
+function toLowStockRow(r: Row): LowStockRow {
+  return {
+    variantId: str(r.variant_id),
+    sku: str(r.sku),
+    label: str(r.label),
+    labelTa: strOrNull(r.label_ta),
+    productId: str(r.product_id),
+    productName: str(r.product_name),
+    productNameTa: strOrNull(r.product_name_ta),
+    onHand: num(r.on_hand),
+    reserved: num(r.reserved),
+    available: num(r.available),
+    lowStockThreshold: num(r.low_stock_threshold),
+    stockStatus: str(r.stock_status) as StockStatus,
+  };
+}
+
+const LOW_STOCK_STATUS = { out: 'out_of_stock', low: 'low_stock' } as const;
+
+/** AC-12: admin_low_stock(p_status, 25, offset); total/out/low from the first row. */
+export async function listLowStock(
+  db: Db,
+  q: LowStockQuery,
+): Promise<{ items: LowStockRow[]; total: number; out: number; low: number; page: number }> {
+  const status = q.show ? LOW_STOCK_STATUS[q.show] : null;
+  const read = async (offset: number): Promise<Row[]> => {
+    const { data, error } = await loose(db).rpc('admin_low_stock', { p_status: status, p_limit: STOCK_PAGE_SIZE, p_offset: offset });
+    if (error) throw fromAdminPostgrest(error);
+    return (data ?? []) as Row[];
+  };
+  const { rows, total, page } = await readPaged(read, pageOf(q.page));
+  const head = rows[0];
+  return { items: rows.map(toLowStockRow), total, out: num(head?.out_count), low: num(head?.low_count), page };
+}
+
+/** AC-14: the admin card and sub-nav counts, one admin_low_stock(null, 1, 0) call; no rows → zeros. */
+export async function lowStockCounts(db: Db): Promise<{ out: number; low: number }> {
+  const { data, error } = await loose(db).rpc('admin_low_stock', { p_status: null, p_limit: 1, p_offset: 0 });
+  if (error) throw fromAdminPostgrest(error);
+  const head = (Array.isArray(data) ? data[0] : null) as Row | undefined | null;
+  return { out: num(head?.out_count), low: num(head?.low_count) };
 }

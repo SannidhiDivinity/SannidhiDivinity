@@ -701,6 +701,28 @@ export const messages = {
       parentLine: (name: string) => `Parent: ${name}`,
       topLevel: 'Top level',
     },
+    // 03b bulk price update (spec Part A §3, Part B §8)
+    bulkPrice: {
+      errors: {
+        chooseType: 'Choose a change type.',
+        chooseDirection: 'Choose increase or decrease.',
+        percentUp: 'Enter a percentage from 0.1 to 100.',
+        percentDown: 'Enter a percentage from 0.1 to 90.',
+        wholeRupees: 'Enter whole rupees, like 50.',
+        setPrice: 'Enter a price in whole rupees from ₹1 to ₹10,00,000.',
+        setKeepsMrp: "Setting a price never changes MRP. Untick 'Change MRP by the same rule'.",
+        invalidRule: 'Check the change and preview again.',
+        selectionChanged: 'The selection is not valid any more. Preview again before applying.',
+        tooMany: 'A price update can include at most 500 variants. Narrow the selection or untick some variants.',
+        pricesChanged: 'Prices changed since your preview. No prices were changed.',
+        invalidRows: 'No prices were changed. Some variants would break the price rules.',
+        noMatch: 'No variants match the search. Change step 1 first.',
+        previewFailed: "We couldn't build the preview. Please try again.",
+        unconfirmed: "We couldn't confirm the price update. Try again. It won't be applied twice.",
+        serverError: 'Something went wrong and no prices were changed. Please try again.',
+        forbidden: "You don't have permission to change prices.",
+      },
+    },
   },
   adminInventory: {
     receiveStock: 'Receive stock',
@@ -756,6 +778,14 @@ export const messages = {
       quantity: 'Enter a whole number from 1 to 100,000.',
       note: 'Add a note of at least 3 characters, like the invoice number.',
       reference: 'Use letters, numbers and . _ : - only, up to 100 characters.',
+      // 03b adjust and history (spec Part A §3, Part B §4, §5)
+      reasonCode: 'Choose a reason.',
+      reasonWrongDirection: (reason: string, dir: 'up' | 'down') =>
+        `'${reason}' can only be used when ${dir === 'up' ? 'adding' : 'removing'} stock.`,
+      belowReserved: 'Nothing was removed. Stock may have changed since you opened this page.',
+      stockChanged:
+        'Nothing was changed. Someone received or adjusted this variant after you opened this page. Check the count, then review again.',
+      dateRange: "The 'To' date must be on or after the 'From' date.",
     },
   },
   // Error messages returned by /api/v1/** in { error: { code, message } } (spec §5.1).

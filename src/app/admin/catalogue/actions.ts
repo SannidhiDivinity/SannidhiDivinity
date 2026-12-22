@@ -14,9 +14,12 @@ import {
   ProductInput,
   VariantInput,
 } from '@/lib/validation/admin-catalogue';
+import { BulkPriceApplyRow, BulkPriceRule, parseApplyRows } from '@/lib/validation/admin-stock';
 import { IdempotencyKey } from '@/lib/validation/staff-roles';
+import { messages } from '@/lib/i18n/messages/en';
 import * as catalogue from '@/server/services/admin-catalogue';
 import * as images from '@/server/services/admin-images';
+import { applyBulkPrices } from '@/server/services/admin-pricing';
 import type { ActionResult } from '../_shared/action-result';
 import { ActiveFlag, list, optional, parseBoth, parseWith, runAction, text } from '../_shared/run-action';
 
@@ -313,5 +316,43 @@ export async function moveImageAction(_prev: unknown, formData: FormData): Promi
       }),
     ({ db }, { productId, imageId, direction, expectedIds }) => images.moveImage(db, productId, imageId, direction, expectedIds),
     ({ productId }) => [productPath(productId), `${productPath(productId)}/images`],
+  );
+}
+
+// ---------------------------------------------------------------- 03b bulk prices (spec Part A AC-17–AC-24, FR-3, FR-5)
+
+const BULK_PRICES = '/admin/catalogue/prices';
+const ApplySelection = z.object({ rows: z.array(BulkPriceApplyRow).min(1).max(500), idempotencyKey: IdempotencyKey });
+
+/**
+ * The rule is parsed on its own so its errors land on the rule's fields (value, direction, mode, applyToMrp), not on
+ * `rule`; the ticked rows (repeated `row` = "<uuid>:<pricePaise>:<mrpPaise>") and the key are parsed separately.
+ * applyToMrp is true only for '1' (P2).
+ */
+function bulkApplyFields(fd: FormData) {
+  const rule = parseWith(BulkPriceRule, {
+    mode: text(fd, 'mode'),
+    direction: optional(fd, 'direction') ?? undefined,
+    value: text(fd, 'value'),
+    applyToMrp: text(fd, 'applyToMrp') === '1',
+  });
+  const rows = parseApplyRows(list(fd, 'row'));
+  let selection = parseWith(ApplySelection, { rows: rows ?? [], idempotencyKey: text(fd, 'idempotencyKey') });
+  if (rows === null) {
+    const fieldErrors = { ...(selection.ok ? {} : selection.error.fieldErrors) };
+    delete fieldErrors.rows;
+    fieldErrors.row = [messages.adminCatalogue.fields.invalid];
+    selection = { ok: false, error: { code: 'VALIDATION_FAILED', message: messages.api.errors.validation, fieldErrors } };
+  }
+  return parseBoth(rule, selection);
+}
+
+export async function applyBulkPricesAction(_prev: unknown, formData: FormData): Promise<ActionResult<Awaited<ReturnType<typeof applyBulkPrices>>>> {
+  return runAction(
+    'write.catalogue',
+    formData,
+    bulkApplyFields,
+    ({ db, userId }, [rule, { rows, idempotencyKey }]) => applyBulkPrices(db, userId, { rule, rows, idempotencyKey }),
+    () => [CATALOGUE, BULK_PRICES],
   );
 }
