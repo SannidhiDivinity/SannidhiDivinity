@@ -28,6 +28,7 @@
   "dependencies": {
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.1",
+    "image-size": "2.4.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -50,6 +51,7 @@
     "eslint-config-next": "16.5.3",
     "jsdom": "31.3.0",
     "pg": "8.23.1",
+    "sharp": "0.35.6",
     "supabase": "3.7.0",
     "tailwindcss": "4.3.5",
     "tsx": "4.23.16",

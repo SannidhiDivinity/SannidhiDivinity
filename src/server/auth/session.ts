@@ -7,7 +7,15 @@ import 'server-only';
 import { forbidden, redirect } from 'next/navigation';
 import { cache } from 'react';
 import { messages } from '@/lib/i18n/messages/en';
-import { canAccess, isApiSection, sectionPath, type AdminPageSection, type AdminSection } from '@/lib/auth/permissions';
+import {
+  ACTION_ROLES,
+  canAccess,
+  isApiSection,
+  sectionPath,
+  type AdminAction,
+  type AdminPageSection,
+  type AdminSection,
+} from '@/lib/auth/permissions';
 import { STAFF_ROLES, type StaffRole } from '@/lib/validation/staff-roles';
 import { AppError, fromPostgrest } from '@/server/http/errors';
 import { createClient, type Db } from '@/server/supabase/server';
@@ -101,4 +109,29 @@ export async function requireRole(section: AdminSection): Promise<StaffCtx> {
 export async function adminPageTitle(section: AdminPageSection, title: string): Promise<string> {
   const ctx = await staffContext();
   return ctx && canAccess(ctx.roles, section) ? title : messages.accessDenied.metaTitle;
+}
+
+/**
+ * The signed-in staff viewer when they may open `section` (and hold one of `roles`, when given), else null. Never
+ * redirects or throws: generateMetadata uses it so a refused page's title names nothing (03a AC-41, Part B §1).
+ */
+export async function staffViewer(section: AdminPageSection, roles?: readonly StaffRole[]): Promise<StaffCtx | null> {
+  const ctx = await staffContext();
+  if (!ctx || !canAccess(ctx.roles, section)) return null;
+  if (roles && !ctx.roles.some((r) => roles.includes(r))) return null;
+  return ctx;
+}
+
+/**
+ * Guard for admin server actions (03a FR-3, C16). Never redirects or renders 403: actions return an
+ * ActionResult, so refusals are thrown as AppError (UNAUTHENTICATED 401 / FORBIDDEN 403) for toActionError.
+ * Roles are read from Postgres on every call (01 AC-13), never from JWT claims and never cached.
+ */
+export async function requireActionRole(action: AdminAction): Promise<{ userId: string; roles: StaffRole[]; supabase: Db }> {
+  const ctx = await userOrNull();
+  if (!ctx) throw new AppError('UNAUTHENTICATED', 401, messages.api.errors.unauthenticated);
+  const roles = await getMyRoles(ctx.supabase, ctx.user.id);
+  const allowed: readonly StaffRole[] = ACTION_ROLES[action];
+  if (!roles.some((r) => allowed.includes(r))) throw new AppError('FORBIDDEN', 403, messages.api.errors.forbidden);
+  return { userId: ctx.user.id, roles, supabase: ctx.supabase };
 }

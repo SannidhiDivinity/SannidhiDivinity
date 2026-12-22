@@ -46,6 +46,10 @@ jobs:
               - 'src/server/services/catalogue*'
               - 'src/app/(store)/**'
               - 'src/app/api/v1/catalogue/**'
+              - 'src/app/admin/catalogue/**'
+              - 'src/app/admin/inventory/**'
+              - 'src/server/services/admin-*'
+              - 'src/server/services/stock*'
       - name: List changed files
         env:
           CODE: ${{ steps.filter.outputs.code }}
@@ -175,13 +179,16 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
-      - name: Start local Supabase (auth, rest, kong, mail)
-        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime,storage-api
+      # 03a [D4]: storage-api runs here so upload e2e uses real local Storage; imgproxy stays off.
+      - name: Start local Supabase (auth, rest, kong, mail, storage)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime
       - name: Export local stack env (local demo keys, not secrets)
         run: |
           supabase status -o env > /tmp/supabase.env
           get() { for k in "$@"; do v=$(grep -E "^$k=" /tmp/supabase.env | head -n1 | cut -d= -f2- | tr -d '"'); if [ -n "$v" ]; then echo "$v"; return; fi; done; }
           {
+            # 03a: @writes e2e seeds the ephemeral stack through its local owner URL (seedAdminScenario, host-guarded).
+            echo "DB_URL=$(get DB_URL)"
             echo "NEXT_PUBLIC_SUPABASE_URL=$(get API_URL)"
             echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$(get ANON_KEY PUBLISHABLE_KEY)"
             echo "SUPABASE_URL=$(get API_URL)"

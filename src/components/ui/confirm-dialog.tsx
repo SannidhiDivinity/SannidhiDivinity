@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { Button } from './button';
 
 export type ConfirmDialogProps = {
@@ -14,12 +14,14 @@ export type ConfirmDialogProps = {
   confirmLoadingText?: string;
   onConfirm(): void;
   onCancel(): void;
+  /** Escape handler; defaults to onCancel. Lets "Go back" and Escape move focus differently. */
+  onEscape?(): void;
   children?: ReactNode;
 };
 
 /**
  * Native modal <dialog> (showModal gives focus trap + inert background). Escape fires the native
- * "cancel" event, which calls onCancel. Focus returns to whatever opened the dialog.
+ * "cancel" event, which calls onEscape (or onCancel when not given). Focus returns to whatever opened the dialog.
  */
 export function ConfirmDialog({
   open,
@@ -32,9 +34,11 @@ export function ConfirmDialog({
   confirmLoadingText,
   onConfirm,
   onCancel,
+  onEscape,
   children,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descId = useId();
@@ -47,11 +51,28 @@ export function ConfirmDialog({
       dialog.showModal();
     } else if (!open && dialog.hasAttribute('open')) {
       dialog.close();
+      headingRef.current?.removeAttribute('tabindex');
       const target = returnFocus.current;
       returnFocus.current = null;
       if (target && target.isConnected) target.focus();
     }
   }, [open]);
+
+  // The confirm button is natively disabled while loading, so the browser would drop focus to <body>
+  // for the whole save (A11Y-11: focus stays inside the dialog). Park it on the title in the same commit.
+  // Focus fix-up may run only at the next rendering step, so a focused-but-disabled control counts as lost.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!open || !confirmLoading || !dialog || !dialog.hasAttribute('open')) return;
+    const active = document.activeElement;
+    const lost = !(active instanceof HTMLElement) || !dialog.contains(active) || active.matches(':disabled');
+    const heading = headingRef.current;
+    if (!lost || !heading) return;
+    // tabindex is added only now (and removed on close): a static one would make the title showModal's
+    // initial focus target instead of the first control.
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  }, [open, confirmLoading]);
 
   // Unmounting while open: still give focus back.
   useEffect(
@@ -84,7 +105,7 @@ export function ConfirmDialog({
 
   function handleCancel(e: SyntheticEvent<HTMLDialogElement>) {
     e.preventDefault(); // parent owns `open`; it closes the dialog through state
-    onCancel();
+    (onEscape ?? onCancel)();
   }
 
   return (
@@ -101,7 +122,7 @@ export function ConfirmDialog({
       }
     >
       <div className="flex flex-col gap-4 p-5 sm:p-6">
-        <h2 id={titleId} className="font-serif text-h3 font-bold text-maroon-700">
+        <h2 ref={headingRef} id={titleId} className="font-serif text-h3 font-bold text-maroon-700 focus:outline-none">
           {title}
         </h2>
         {description ? (

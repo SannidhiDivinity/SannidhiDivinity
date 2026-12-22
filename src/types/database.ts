@@ -227,7 +227,17 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "catalogue_category_counts":
+            "admin_products":
+{ Args: { "p_active"?: boolean,"p_category_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_q"?: string,"p_stock"?: Database["public"]['Enums']["stock_status"] }; Returns: {
+              "active_variant_count": number,"category_id": string,"category_name": string,"category_visible": boolean,"image_path": string,"is_active": boolean,"max_price_paise": number,"min_price_paise": number,"out_of_stock_variant_count": number,"product_id": string,"product_name": string,"product_name_ta": string,"product_slug": string,"stock_status": Database["public"]['Enums']["stock_status"],"total_count": number,"updated_at": string,"variant_count": number
+            }[]
+                           },
+"admin_stock_variants":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_q"?: string,"p_stock"?: Database["public"]['Enums']["stock_status"] }; Returns: {
+              "available": number,"label": string,"label_ta": string,"low_stock_threshold": number,"on_hand": number,"product_id": string,"product_is_active": boolean,"product_name": string,"product_name_ta": string,"reserved": number,"sku": string,"stock_status": Database["public"]['Enums']["stock_status"],"total_count": number,"variant_id": string,"variant_is_active": boolean
+            }[]
+                           },
+"catalogue_category_counts":
 { Args: { "p_in_stock_only"?: boolean,"p_max_price_paise"?: number,"p_min_price_paise"?: number,"p_q"?: string }; Returns: {
               "category_id": string,"image_path": string,"name": string,"name_ta": string,"parent_id": string,"product_count": number,"slug": string,"sort_order": number
             }[]
@@ -275,6 +285,9 @@ isOneToOne: false
 { Args: { "p_idempotency_key"?: string,"p_lines": Json,"p_reference": string }; Returns: {
               "available": number,"on_hand": number,"quantity": number,"replayed": boolean,"reserved": number,"variant_id": string
             }[]
+                           },
+"reorder_product_images":
+{ Args: { "p_expected_ids": (string)[],"p_new_ids": (string)[],"p_product_id": string }; Returns: undefined
                            },
 "reserve_stock":
 { Args: { "p_idempotency_key"?: string,"p_lines": Json,"p_reference": string }; Returns: {

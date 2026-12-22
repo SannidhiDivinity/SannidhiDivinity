@@ -791,3 +791,75 @@ describe('02 steps 16–17: perf job body, hosted catalogue checks, DB suites of
     expect(regRaw()).not.toMatch(/seed:catalogue|seed-catalogue/);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// 03a step 1(c) — Storage in throwaway e2e stacks [D4] and the admin perf path filter [C20]
+// (spec Part C §6 item 3, §4; Part A §7). Additive; Raja approved this test change, 2026-12-22.
+// Contract (builder, plan step 6):
+//   ci.yml `e2e`: `supabase start -x …` no longer excludes `storage-api`; `imgproxy` stays excluded.
+//   regression.yml: any throwaway-stack job that runs Playwright (`supabase start` + playwright/test:e2e) does the
+//     same. Every `supabase start -x` in either workflow keeps `imgproxy` excluded.
+//   `db` jobs (both workflows) still start Postgres only (`supabase db start`, no Storage); `e2e-hosted` still
+//     starts no local stack and keeps the zero-growth exclusion.
+//   ci.yml `perf-filter` adds src/app/admin/catalogue/**, src/app/admin/inventory/**, src/server/services/admin-*
+//     and src/server/services/stock* (the 02 PERF_PATHS assertion above is unchanged).
+// ---------------------------------------------------------------------------------------------------------
+describe('03a step 1(c): Storage in throwaway e2e stacks [D4], admin perf paths [C20]', () => {
+  const excludedBy = (cmd: string): string[] => (/(?:-x|--exclude)[\s=]+([\w,-]+)/.exec(cmd)?.[1] ?? '').split(',');
+  const startCmds = (list: Step[]): string[] =>
+    list.map((s) => String(s.run ?? '')).filter((r) => /supabase start\b/.test(r));
+  const runsPlaywright = (list: Step[]): boolean => list.some((s) => /npm run test:e2e|playwright test/.test(String(s.run ?? '')));
+  const ADMIN_PERF_PATHS = [
+    'src/app/admin/catalogue/**',
+    'src/app/admin/inventory/**',
+    'src/server/services/admin-*',
+    'src/server/services/stock*',
+  ];
+
+  it('D4 ci.yml e2e starts storage-api (upload e2e on the real local Storage) and keeps imgproxy excluded', () => {
+    const cmds = startCmds(steps('e2e'));
+    expect(cmds.length, 'supabase start in e2e').toBe(1);
+    expect(excludedBy(cmds[0])).not.toContain('storage-api');
+    expect(excludedBy(cmds[0])).toContain('imgproxy');
+  });
+
+  it('D4 regression.yml throwaway-stack jobs that run Playwright start storage-api', () => {
+    for (const [name, j] of Object.entries(regJobs())) {
+      const list = (j.steps ?? []) as Step[];
+      if (!runsPlaywright(list)) continue;
+      for (const cmd of startCmds(list)) expect(excludedBy(cmd), `${name}: ${cmd}`).not.toContain('storage-api');
+    }
+  });
+
+  it('D4 every `supabase start` in ci.yml and regression.yml keeps imgproxy excluded', () => {
+    const all = [...Object.entries(jobs()), ...Object.entries(regJobs())].flatMap(([name, j]) =>
+      startCmds((j.steps ?? []) as Step[]).map((cmd) => [name, cmd] as const),
+    );
+    expect(all.length).toBeGreaterThan(0);
+    for (const [name, cmd] of all) expect(excludedBy(cmd), `${name}: ${cmd}`).toContain('imgproxy');
+  });
+
+  it('D4 the db jobs are unchanged: Postgres only (`supabase db start`), no Storage', () => {
+    for (const [label, getJob] of [
+      ['ci.yml db', () => job('db')],
+      ['regression.yml db', () => regJob('db')],
+    ] as const) {
+      const text = JSON.stringify(getJob());
+      expect(text, label).toMatch(/supabase db start/);
+      expect(text, label).not.toMatch(/supabase start\b/);
+    }
+  });
+
+  it('D4 e2e-hosted is unchanged: no local stack, zero-growth exclusion kept', () => {
+    const text = JSON.stringify(regJob('e2e-hosted'));
+    expect(text).not.toMatch(/supabase (db )?start\b/);
+    expect(text).toMatch(/@writes\|@local-mail\|@local-only/);
+  });
+
+  it('C20 ci.yml perf-filter also matches the admin catalogue and inventory paths', () => {
+    const filter = steps('changes').find((s) => s.id === 'perf-filter');
+    expect(filter, 'perf-filter step').toBeDefined();
+    const text = stepText(filter as Step);
+    for (const p of ADMIN_PERF_PATHS) expect(text, p).toContain(p);
+  });
+});

@@ -6,7 +6,9 @@ import { FIXTURE_USERS, localPart, storageStatePath } from '../../tests/fixtures
 import { allowedPaths, SECTION_OF } from '../helpers/role-matrix';
 
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 1024;
-const COMING_SOON = ['/admin/catalogue', '/admin/inventory', '/admin/kits', '/admin/orders', '/admin/priests', '/admin/bookings'];
+const COMING_SOON = ['/admin/kits', '/admin/orders', '/admin/priests', '/admin/bookings'];
+// 03a D5 (Raja approved this test change, 2026-12-22): Catalogue and Inventory are live sections, no longer Coming soon.
+const LIVE_03A = ['/admin/catalogue', '/admin/inventory'];
 const label = (path: string) => messages.admin.sections[SECTION_OF[path]];
 
 /** Opens the Admin nav (drawer below 1024 px) and returns it. */
@@ -41,6 +43,16 @@ test.describe('as store_admin', () => {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(label(path));
       await expect(page.getByRole('main').getByText(messages.common.comingSoon, { exact: true })).toBeVisible();
       await expect(page).toHaveTitle(`${label(path)} · Sannidhi`);
+    });
+  }
+
+  for (const path of LIVE_03A) {
+    test(`AC-41 / D5 ${path}: h1 "${label(path)}", title "${label(path)} · Sannidhi" and no Coming soon badge`, async ({ page }) => {
+      const res = await page.goto(path);
+      expect(res?.status()).toBe(200);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(label(path));
+      await expect(page).toHaveTitle(`${label(path)} · Sannidhi`);
+      await expect(page.getByRole('main').getByText(messages.common.comingSoon, { exact: true })).toHaveCount(0);
     });
   }
 

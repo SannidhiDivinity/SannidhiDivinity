@@ -21,6 +21,11 @@ export function useToast(): ToastApi {
   return ctx;
 }
 
+/** The toast API when a <ToastProvider> is mounted, else null (components that also render without one). */
+export function useOptionalToast(): ToastApi | null {
+  return useContext(ToastContext);
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const nextId = useRef(1);

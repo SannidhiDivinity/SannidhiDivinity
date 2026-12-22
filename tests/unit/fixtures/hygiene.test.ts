@@ -204,3 +204,33 @@ describe('PLAN-02-1 DB test toolchain', () => {
     expect(existsSync(join(ROOT, 'vitest.perf.config.ts'))).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// 03a step 6 — image dependencies (spec Part A §5.3, §8 item 7; Part C §3; plan step 6 [D2][D4]).
+// Contract (builder, package.json + package-lock.json):
+//   dependencies.image-size    = "2.4.0" exactly (server-only image sniffing; never a devDependency)
+//   devDependencies.sharp      = the exact version already resolved at node_modules/sharp in package-lock.json
+//                                (the one `next` pulls in; used only by tests/fixtures/images/make-images.ts)
+//   sharp is never an app dependency; both appear in the lockfile at the pinned versions.
+// ---------------------------------------------------------------------------------------------------------
+describe('PLAN-03a-6 image dependency pins', () => {
+  type Pkg = { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+  type Lock = { packages?: Record<string, { version?: string; dev?: boolean }> };
+  const pkg = (): Pkg => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as Pkg;
+  const lock = (): Lock => JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8')) as Lock;
+
+  it('PLAN-03a-6 image-size is an exact-pinned app dependency at 2.4.0', () => {
+    const p = pkg();
+    expect(p.dependencies?.['image-size']).toBe('2.4.0');
+    expect(p.devDependencies?.['image-size'], 'image-size is used by the server, not only tests').toBeUndefined();
+    expect(lock().packages?.['node_modules/image-size']?.version).toBe('2.4.0');
+  });
+
+  it('PLAN-03a-6 sharp is an exact-pinned devDependency equal to the version resolved under next', () => {
+    const p = pkg();
+    const resolved = lock().packages?.['node_modules/sharp']?.version;
+    expect(resolved, 'sharp resolved in package-lock.json').toMatch(/^\d+\.\d+\.\d+$/);
+    expect(p.devDependencies?.sharp).toBe(resolved);
+    expect(p.dependencies?.sharp, 'sharp is test-only, never an app dependency').toBeUndefined();
+  });
+});
