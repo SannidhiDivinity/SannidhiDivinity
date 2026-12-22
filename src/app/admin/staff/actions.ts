@@ -16,7 +16,7 @@ const STAFF_PATH = '/admin/staff';
 const fail = (error: StaffActionError): StaffActionResult => ({ error });
 const field = (v: FormDataEntryValue | null) => (typeof v === 'string' ? v : '');
 
-/** Known outcomes keep their code; anything else is the generic "Nothing was changed" (no raw text). */
+/** Known outcomes keep their code; anything else is the generic nothing-changed message (no raw text). */
 function failure(e: unknown): StaffActionResult {
   const err: AppError = toAppError(e);
   if (err.code === 'USER_NOT_FOUND') {

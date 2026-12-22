@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type
 import { receiveStockAction } from '@/app/admin/inventory/actions';
 import { FormAlert } from '@/components/auth/form-alert';
 import { freshKey } from '@/components/admin/catalogue/client-hooks';
+import { ResultBox } from '@/components/admin/result-box';
 import { Button, buttonBase, buttonVariants } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
@@ -141,24 +142,26 @@ export function ReceiveForm({ variantId, sku, label, productName, onHand, idempo
 
   if (success) {
     return (
-      <div role="status" className="flex flex-col gap-3 rounded-card border-l-4 border-success bg-success-bg p-4">
-        <h2 ref={headingRef} tabIndex={-1} className="font-serif text-h2 font-bold text-ink-900 focus:outline-none">
-          {t.stockReceived}
-        </h2>
+      <ResultBox
+        heading={t.stockReceived}
+        headingRef={headingRef}
+        replayedText={success.replayed ? t.replayed : undefined}
+        actions={
+          <>
+            <Link href={receiveHref} onClick={receiveMore} className={cn(buttonBase, buttonVariants.secondary, 'max-sm:w-full')}>
+              {t.receiveMore}
+            </Link>
+            <Link href="/admin/inventory" className={cn(buttonBase, buttonVariants.secondary, 'max-sm:w-full')}>
+              {t.findAnother}
+            </Link>
+            <Link href={productHref} className={cn(buttonBase, buttonVariants.ghost, 'max-sm:w-full')}>
+              {t.backTo(productName)}
+            </Link>
+          </>
+        }
+      >
         <p>{t.receivedText(success.quantity, sku, success.onHand)}</p>
-        {success.replayed ? <p>{t.replayed}</p> : null}
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <Link href={receiveHref} onClick={receiveMore} className={cn(buttonBase, buttonVariants.secondary, 'max-sm:w-full')}>
-            {t.receiveMore}
-          </Link>
-          <Link href="/admin/inventory" className={cn(buttonBase, buttonVariants.secondary, 'max-sm:w-full')}>
-            {t.findAnother}
-          </Link>
-          <Link href={productHref} className={cn(buttonBase, buttonVariants.ghost, 'max-sm:w-full')}>
-            {t.backTo(productName)}
-          </Link>
-        </div>
-      </div>
+      </ResultBox>
     );
   }
 

@@ -39,7 +39,7 @@ function istMidnight(day: string | undefined, addDays: number): string | null {
 }
 
 /**
- * Stock history date filter (03b AC-10): IST calendar days, both inclusive, sent as the half-open range
+ * Stock-history date filter (03b AC-10): IST calendar days, both inclusive, sent as the half-open range
  * [from 00:00 IST, to + 1 day 00:00 IST). An absent day → null.
  */
 export function istDayBounds(from?: string, to?: string): { from: string | null; to: string | null } {

@@ -6,13 +6,13 @@ import { randomUUID } from 'node:crypto';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import { VariantStockFigures } from '@/components/admin/catalogue/variant-stock-figures';
 import { ReceiveForm } from '@/components/admin/inventory/receive-form';
+import { VariantSummary } from '@/components/admin/inventory/variant-summary';
 import { messages } from '@/lib/i18n/messages/en';
 import { requireRole } from '@/server/auth/session';
 import { getVariantForReceive } from '@/server/services/stock';
 import { catalogueTitle, isUuid } from '../../../../catalogue/_lib/page';
 
 const t = messages.adminInventory;
-const c = messages.adminCatalogue;
 
 type Props = {
   params: Promise<{ variantId: string }>;
@@ -40,27 +40,7 @@ export default async function ReceiveStockPage({ params, searchParams }: Props) 
         backHref={fromProduct ? productHref : '/admin/inventory'}
         backLabel={fromProduct ? v.productName : messages.admin.sections.inventory}
       >
-        <div className="flex flex-col gap-1">
-          <p className="font-semibold text-ink-900 [overflow-wrap:anywhere]">
-            {v.productName}
-            {v.productNameTa ? (
-              <span lang="ta" className="ml-2 font-normal text-ink-600">
-                {v.productNameTa}
-              </span>
-            ) : null}
-          </p>
-          <p className="text-ink-900">
-            {v.label}
-            {v.labelTa ? (
-              <span lang="ta" className="ml-2 text-ink-600">
-                {v.labelTa}
-              </span>
-            ) : null}
-          </p>
-          <p className="font-mono text-small text-ink-600">{c.variant.skuLine(v.sku)}</p>
-          {v.variantIsActive ? null : <p className="text-small font-semibold text-ink-600">{c.status.variantInactive}</p>}
-          {v.productIsActive ? null : <p className="text-small font-semibold text-ink-600">{t.productInactive}</p>}
-        </div>
+        <VariantSummary variant={v} />
         <VariantStockFigures onHand={v.onHand} reserved={v.reserved} lowStockThreshold={v.lowStockThreshold} />
       </AdminPageHeader>
       <ReceiveForm
