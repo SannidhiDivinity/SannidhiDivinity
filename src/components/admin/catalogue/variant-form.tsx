@@ -17,7 +17,7 @@ import { rupeesToPaise } from '@/lib/catalogue/rupees';
 import { messages } from '@/lib/i18n/messages/en';
 import { cn } from '@/lib/cn';
 import type { AdminVariant } from '@/server/services/admin-catalogue';
-import { focusWhenReady, useNotify, usePush } from './client-hooks';
+import { useFocusWhenReady, useNotify, usePush } from './client-hooks';
 import { SortOrderInput } from './sort-order-input';
 import { UnsavedGuard } from './unsaved-guard';
 import { formMessage, useAdminForm } from './use-admin-form';
@@ -50,6 +50,7 @@ const paiseOf = (raw: FormDataEntryValue | string | null): number | null => {
 export function VariantForm(props: VariantFormProps) {
   const notify = useNotify();
   const push = usePush();
+  const focusWhenReady = useFocusWhenReady();
   const ids = useId();
   const editing = props.mode === 'edit';
   const listPath = `/admin/catalogue/products/${props.productId}/variants`;

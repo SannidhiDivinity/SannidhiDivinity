@@ -20,7 +20,7 @@ import { messages } from '@/lib/i18n/messages/en';
 import { supabasePublicKey, supabaseUrl } from '@/lib/supabase/env';
 import { cn } from '@/lib/cn';
 import { useOptionalToast } from '@/components/ui/toast';
-import { focusWhenReady, freshKey } from './client-hooks';
+import { freshKey, useFocusWhenReady } from './client-hooks';
 
 export type ImageUploaderTarget =
   | { kind: 'product'; productId: string; activeCount: number }
@@ -77,6 +77,7 @@ export function ImageUploader({ target, idempotencyKey }: { target: ImageUploade
   const t = messages.adminCatalogue.imageManager;
   const errors = messages.adminCatalogue.errors;
   const toast = useOptionalToast();
+  const focusWhenReady = useFocusWhenReady();
   const fileId = useId();
   const helperId = `${fileId}-helper`;
   const fileErrorId = `${fileId}-error`;

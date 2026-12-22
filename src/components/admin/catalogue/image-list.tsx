@@ -17,7 +17,7 @@ import { AlertIcon, ChevronDownIcon, ChevronUpIcon, StarIcon } from '@/component
 import { Textarea } from '@/components/ui/textarea';
 import { useOptionalToast } from '@/components/ui/toast';
 import type { AdminImage, AdminImageDetail } from '@/server/services/admin-catalogue';
-import { focusWhenReady, useRefresh } from './client-hooks';
+import { useFocusWhenReady, useRefresh } from './client-hooks';
 
 const t = messages.adminCatalogue.images;
 type Direction = 'up' | 'down' | 'main';
@@ -129,6 +129,7 @@ export function ImageList({ productId, images, canEdit }: { productId: string; i
   const listRef = useRef<HTMLOListElement>(null);
   const toast = useOptionalToast();
   const refresh = useRefresh();
+  const focusWhenReady = useFocusWhenReady();
 
   // A11Y-8: focus the moved image's button once the move has finished (buttons are disabled while pending).
   useEffect(() => {

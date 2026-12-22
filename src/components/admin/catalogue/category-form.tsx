@@ -12,7 +12,7 @@ import { Select } from '@/components/ui/select';
 import { messages } from '@/lib/i18n/messages/en';
 import { cn } from '@/lib/cn';
 import type { AdminCategory } from '@/server/services/admin-catalogue';
-import { focusWhenReady, useNotify, usePush } from './client-hooks';
+import { useFocusWhenReady, useNotify, usePush } from './client-hooks';
 import { SlugInput } from './slug-input';
 import { SortOrderInput } from './sort-order-input';
 import { UnsavedGuard } from './unsaved-guard';
@@ -38,6 +38,7 @@ const EMPTY: CategoryValues = { name: '', nameTa: null, slug: '', parentId: null
 export function CategoryForm(props: CategoryFormProps) {
   const notify = useNotify();
   const push = usePush();
+  const focusWhenReady = useFocusWhenReady();
   const ids = useId();
   const editing = props.mode === 'edit';
   const { bindForm, ...form } = useAdminForm<CategoryValues, { category: AdminCategory; replayed: boolean }>({

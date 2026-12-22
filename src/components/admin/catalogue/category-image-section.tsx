@@ -12,7 +12,7 @@ import { catalogueImageUrl } from '@/lib/catalogue/image-url';
 import { messages } from '@/lib/i18n/messages/en';
 import { supabaseUrl } from '@/lib/supabase/env';
 import { cn } from '@/lib/cn';
-import { focusWhenReady, useRefresh } from './client-hooks';
+import { useFocusWhenReady, useRefresh } from './client-hooks';
 import { ImageUploader } from './image-uploader';
 
 const t = messages.adminCatalogue;
@@ -32,6 +32,7 @@ export function CategoryImageSection({ categoryId, name, imagePath, updatedAt, i
   const [pending, startTransition] = useTransition();
   const toast = useOptionalToast();
   const refresh = useRefresh();
+  const focusWhenReady = useFocusWhenReady();
 
   function remove() {
     const fd = new FormData();

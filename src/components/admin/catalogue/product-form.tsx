@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { messages } from '@/lib/i18n/messages/en';
 import { cn } from '@/lib/cn';
 import type { AdminProduct } from '@/server/services/admin-catalogue';
-import { focusWhenReady, useNotify, usePush } from './client-hooks';
+import { useFocusWhenReady, useNotify, usePush } from './client-hooks';
 import { SlugInput } from './slug-input';
 import { SortOrderInput } from './sort-order-input';
 import { SpecListEditor } from './spec-list-editor';
@@ -44,6 +44,7 @@ const EMPTY: ProductValues = { categoryId: '', name: '', nameTa: null, slug: '',
 export function ProductForm(props: ProductFormProps) {
   const notify = useNotify();
   const push = usePush();
+  const focusWhenReady = useFocusWhenReady();
   const ids = useId();
   const editing = props.mode === 'edit';
   const { bindForm, ...form } = useAdminForm<ProductValues, { product: AdminProduct; replayed: boolean }>({
