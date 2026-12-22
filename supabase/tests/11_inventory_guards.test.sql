@@ -11,8 +11,8 @@ select has_table('public', 'inventory_levels', 'AC-17 inventory_levels table exi
 select has_table('public', 'stock_movements', 'AC-19 stock_movements table exists');
 select enum_has_labels('public', 'stock_status', array['in_stock', 'low_stock', 'out_of_stock'],
   'AC-13 stock_status enum labels');
-select enum_has_labels('public', 'stock_movement_type', array['receive', 'reserve', 'release'],
-  'AC-19 stock_movement_type enum labels (02)');
+select enum_has_labels('public', 'stock_movement_type', array['receive', 'reserve', 'release', 'adjust'],
+  'AC-19 stock_movement_type enum labels (02 + 03b adjust)');
 
 insert into public.categories (id, slug, name, is_active)
   values ('a1100000-0000-4000-8000-000000000001', 'tst-p11-cat', 'P11', true);

@@ -18,7 +18,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_temp;
-select plan(52);
+select plan(57);
 
 -- ===== expected matrix (§2), copied literally =====
 create temp table p19_tables (name text primary key, expected text[] not null) on commit drop;
@@ -68,6 +68,13 @@ insert into p19_functions values
   ('admin_products(text, uuid, boolean, stock_status, integer, integer)', array['authenticated']),
   ('admin_stock_variants(text, stock_status, integer, integer)',        array['authenticated']),
   ('reorder_product_images(uuid, uuid[], uuid[])',                      array['authenticated']),
+  -- 03b AC-30 / D8 (Raja approved this test change, 2026-12-22): five stock/price functions, authenticated only.
+  ('adjust_stock(uuid, integer, text, text, integer, text)',            array['authenticated']),
+  ('admin_stock_history(uuid, stock_movement_type[], timestamp with time zone, timestamp with time zone, integer, integer)',
+                                                                        array['authenticated']),
+  ('admin_low_stock(stock_status, integer, integer)',                   array['authenticated']),
+  ('bulk_price_preview(text, uuid, boolean, text, bigint, boolean)',    array['authenticated']),
+  ('bulk_price_apply(text, bigint, boolean, uuid[], bigint[], bigint[], uuid)', array['authenticated']),
   ('set_updated_at()',                                                  '{}'::text[]),
   ('audit_log_block_mutation()',                                        '{}'::text[]),
   ('handle_new_user()',                                                 '{}'::text[]),
@@ -128,7 +135,7 @@ select is(
   (select pg_temp.sorted(array_agg(entry)) from p19_columns),
   'FIX-GRANTS (b) the only column-level grants are UPDATE(display_name, preferred_locale) on profiles');
 
--- ===== (c) function EXECUTE: exact grantees per function (26) + no unlisted function (1) =====
+-- ===== (c) function EXECUTE: exact grantees per function (31) + no unlisted function (1) =====
 select is(pg_temp.function_grants(f.sig), pg_temp.sorted(f.expected),
           'FIX-GRANTS (c) ' || f.sig || ' executable by exactly ['
             || array_to_string(pg_temp.sorted(f.expected), ', ') || ']')
