@@ -1,11 +1,11 @@
 # Roadmap: Sannidhi
-Updated: 2026-12-22 · Architecture lock: 03a-admin-catalogue · Schema lock: 03a-admin-catalogue
+Updated: 2026-12-22 · Architecture lock: none · Schema lock: none
 
 | # | Feature slug | One-line intent | Product metric | Depends on | Touches (entities / screens / shared code) | Arch change? | Batch | Release | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | 01 | walking-skeleton | Next.js + Supabase scaffold, brand, sign-in (email; phone OTP deferred), staff roles + RLS, admin shell, CI + regression workflow + evidence, deployed to dev | — | — | auth, profiles, staff_roles, audit_log, layout, CI | yes | — | R1 | shipped (PR 1, 2026-12-21) |
 | 02 | catalogue-inventory | Categories, products, variants, images, inventory with no-oversell reserve function, stock ledger; storefront home, listing, search, filters, product page | Orders/week | 01 | categories, products, product_variants, inventory_levels, stock_movements, storefront pages | yes (schema) | — | R1 | shipped (PR 2, 2026-12-22) |
-| 03a | admin-catalogue | Admin CRUD for categories, products, variants and images; single price edits; activation rules; catalogue audit entries; receive stock | Fulfilment accuracy | 02 | admin screens, same tables as 02, audit_log | yes (schema: audit triggers) | — | R1 | in-progress |
+| 03a | admin-catalogue | Admin CRUD for categories, products, variants and images; single price edits; activation rules; catalogue audit entries; receive stock | Fulfilment accuracy | 02 | admin screens, same tables as 02, audit_log | yes (schema: audit triggers) | — | R1 | shipped (PR 6, 2026-12-22; dev migration pending Raja OK) |
 | 03b | stock-ops-pricing | Stock adjust with fixed reasons, stock history view, low-stock list, bulk price update (all-or-nothing) | Fulfilment accuracy | 03a | stock_movements, inventory functions, admin screens | yes (schema) | — | R1 | planned |
 | 04 | poojas-kits | Poojas, kits, tiers, both pricing modes (fixed / calculated ± discount), components, margin check, kit availability, admin kit CRUD | Kit share of orders | 02, 03a | poojas, kits, kit_tiers, kit_tier_components, admin | yes (schema) | — | R2 | planned |
 | 05 | cart-checkout-payments | Cart, reservations with expiry, Razorpay test mode, webhook idempotency, order confirmation | Orders/week | 02, 04 | carts, orders, payments | yes (schema) | — | R2 | planned (decisions made 2026-12-22: no COD, Chennai only, 15 min stock hold; pincode list open) |
