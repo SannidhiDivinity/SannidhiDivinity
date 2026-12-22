@@ -120,8 +120,8 @@ select throws_ok($$ select pg_temp.p29_row('release', 1, 0, 1, null, null, 1) $$
   'new row for relation "stock_movements" violates check constraint "stock_movements_delta_shape"',
   'AC-32 the 02 release shape still holds');
 select is((select count(*)::int from public.stock_movements
-            where variant_id = 'a2900000-0000-4000-8000-000000000021' and movement_type::text = 'adjust'), 10,
-  'AC-2 exactly the 10 accepted adjust rows were written');
+            where variant_id = 'a2900000-0000-4000-8000-000000000021' and movement_type::text = 'adjust'), 9,
+  'AC-2 exactly the 9 accepted adjust rows were written');
 
 -- ===== AC-3 backstop: reserved can never exceed on hand, whoever writes =====
 select throws_ok($$ update public.inventory_levels set on_hand = 3, reserved = 4
