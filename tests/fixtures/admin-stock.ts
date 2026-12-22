@@ -26,6 +26,15 @@
 // seedBulkTooMany(runId): an inactive category with one INACTIVE product of 501 active variants (BULK_TOO_MANY; the
 //   product is inactive so the 501 zero-stock variants never reach the low-stock list), created once per spec file.
 //
+// Category tree hygiene (CI e2e on 2860e02): every scenario used to add 2 TOP-LEVEL categories, so the shared ephemeral
+// stack ended a run with hundreds of top-level rows and the approved 03a AC-1 tree test (which walks every top-level
+// row) ran out of time on the desktop project. So:
+//   * the stock category `e2e3b-<run>` and the many category `e2e3b-<run>-many` are SUB-categories of one shared
+//     inactive top-level category `e2e3b-root` ("E2E3B Test Data", created once, race-safe `on conflict do nothing`);
+//   * the bulk category stays top-level (it needs its own sub-category: AC-17 "includes sub-categories"), and specs
+//     that never touch bulk rows seed with `{ bulk: false }` (no bulk categories, products or variants; reading
+//     `bulk`, `bulkCategory`, `bulkSubCategory` or products alpha / beta / gamma then throws, so misuse is loud).
+//
 // HIST ledger (inserted directly as postgres with explicit created_at, then inventory_levels set to the ledger sums in
 // the same transaction under the stock write switch, so stock_ledger_drift() stays empty), i = 1..30, quantity 1–3:
 //   i % 4 = 1 receive +3 (actor: the fixture SA; i = 5 an id with no profile → "Former staff member")
@@ -207,10 +216,10 @@ function checkRun(fnName: string, runId: string) {
   if (!RUN_ID.test(runId)) throw new Error(`${fnName}: runId must be [a-z0-9-]{1,24}`);
 }
 
-export async function seedStockScenario(runId: string): Promise<StockScenario> {
+export async function seedStockScenario(runId: string, opts: SeedStockOptions = {}): Promise<StockScenario> {
   assertLocalDbUrl(process.env.DB_URL);
   checkRun('seedStockScenario', runId);
-  return withOwner((db) => seed(db, runId), 'seed-03b');
+  return withOwner((db) => seed(db, runId, opts), 'seed-03b');
 }
 
 export async function seedBulkTooMany(runId: string): Promise<BulkTooMany> {
@@ -218,9 +227,11 @@ export async function seedBulkTooMany(runId: string): Promise<BulkTooMany> {
   checkRun('seedBulkTooMany', runId);
   return withOwner(async (db) => {
     const RUN = runId.toUpperCase();
-    const category = { id: randomUUID(), slug: `e2e3b-${runId}-many`, name: `E2E3B ${runId} Many`, parentId: null };
-    await db.query(`insert into public.categories (id, slug, name, sort_order, is_active) values ($1, $2, $3, 9000, false)`, [
+    // a sub-category of the shared root, so the run adds no top-level category (header "Category tree hygiene")
+    const category: StockCategory = { id: randomUUID(), slug: `e2e3b-${runId}-many`, name: `E2E3B ${runId} Many`, parentId: await rootCategoryId(db) };
+    await db.query(`insert into public.categories (id, parent_id, slug, name, sort_order, is_active) values ($1, $2, $3, $4, 9000, false)`, [
       category.id,
+      category.parentId,
       category.slug,
       category.name,
     ]);
@@ -240,7 +251,39 @@ export async function seedBulkTooMany(runId: string): Promise<BulkTooMany> {
   }, 'seed-03b-many');
 }
 
-async function seed(db: pg.Client, run: string): Promise<StockScenario> {
+/** The shared inactive top-level category every run's stock and many categories sit under (created once). */
+export const E2E3B_ROOT = { slug: 'e2e3b-root', name: 'E2E3B Test Data' } as const;
+
+async function rootCategoryId(db: pg.Client): Promise<string> {
+  await db.query(
+    `insert into public.categories (id, parent_id, slug, name, sort_order, is_active) values ($1, null, $2, $3, 9000, false)
+     on conflict (slug) do nothing`,
+    [randomUUID(), E2E3B_ROOT.slug, E2E3B_ROOT.name],
+  );
+  const r = await db.query('select id, parent_id from public.categories where slug = $1', [E2E3B_ROOT.slug]);
+  const id = r.rows[0]?.id as string | undefined;
+  if (!id || r.rows[0].parent_id !== null) throw new Error(`seed: ${E2E3B_ROOT.slug} must be a top-level category`);
+  return id;
+}
+
+/** Throwing, non-enumerable stand-ins for the bulk part of a `{ bulk: false }` scenario. */
+function withoutBulk(target: object, keys: string[]) {
+  for (const key of keys) {
+    Object.defineProperty(target, key, {
+      enumerable: false,
+      get() {
+        throw new Error(`seedStockScenario: "${key}" is not seeded with { bulk: false }; seed with bulk to use it`);
+      },
+    });
+  }
+}
+
+export type SeedStockOptions = {
+  /** Seed the bulk price category, sub-category and 12 variants (default true). */
+  bulk?: boolean;
+};
+
+async function seed(db: pg.Client, run: string, opts: SeedStockOptions = {}): Promise<StockScenario> {
   const RUN = run.toUpperCase();
   const q = (text: string, params: unknown[] = []) => db.query(text, params);
 
@@ -311,7 +354,7 @@ async function seed(db: pg.Client, run: string): Promise<StockScenario> {
   const sku = (code: string) => `E2E3B-${RUN}-${code}`;
 
   // ---- stock scenario
-  const cat = await category(`e2e3b-${run}`, `E2E3B ${run} Stock`, null);
+  const cat = await category(`e2e3b-${run}`, `E2E3B ${run} Stock`, await rootCategoryId(db));
   const main = await product('main', `E2E3B ${run} Stock Garland`, cat.id, true, 'மல்லிகை மாலை');
   const grl = await variant(main, sku('GRL'), '1 m', { receive: STOCK_SCENARIO.grl.onHand, sortOrder: 10, labelTa: 'ஒரு மீட்டர்' });
   const res = await variant(main, sku('RES'), '2 m', { receive: STOCK_SCENARIO.res.onHand, sortOrder: 20 });
@@ -381,7 +424,26 @@ async function seed(db: pg.Client, run: string): Promise<StockScenario> {
   hist.reserved = STOCK_SCENARIO.hist.finalReserved;
   long.onHand = 4;
 
-  // ---- bulk price category (12 variants, 2 in the sub-category)
+  const base = {
+    runId: run,
+    saId,
+    customerId,
+    category: cat,
+    variants: { grl, res, out, t0, atT, inactiveVariant, inactiveProductVariant, hist, long },
+    hist: plan,
+    longNote,
+    skuPrefix: `E2E3B-${RUN}-`,
+    q: run,
+  };
+  if (opts.bulk === false) {
+    const products = { main, inactiveProduct };
+    withoutBulk(products, ['alpha', 'beta', 'gamma']);
+    const scenario = { ...base, products };
+    withoutBulk(scenario, ['bulkCategory', 'bulkSubCategory', 'bulk']);
+    return scenario as unknown as StockScenario;
+  }
+
+  // ---- bulk price category (12 variants, 2 in the sub-category; top-level: it needs its own sub-category)
   const bulkCategory = await category(`e2e3b-${run}-bulk`, `E2E3B ${run} Bulk`, null);
   const bulkSubCategory = await category(`e2e3b-${run}-bulk-sub`, `E2E3B ${run} Bulk Sub`, bulkCategory.id);
   const alpha = await product('alpha', `E2E3B ${run} Bulk Alpha`, bulkCategory.id, true);
@@ -406,18 +468,10 @@ async function seed(db: pg.Client, run: string): Promise<StockScenario> {
   const byRole = (role: string) => all.filter((_, i) => BULK_VARIANTS[i].role === role);
 
   return {
-    runId: run,
-    saId,
-    customerId,
-    category: cat,
+    ...base,
     bulkCategory,
     bulkSubCategory,
     products: { main, inactiveProduct, alpha, beta, gamma },
-    variants: { grl, res, out, t0, atT, inactiveVariant, inactiveProductVariant, hist, long },
     bulk: { all, mrpBreak: byRole('mrpBreak')[0], noChange: byRole('noChange')[0], inactive: byRole('inactive')[0], sub: byRole('sub') },
-    hist: plan,
-    longNote,
-    skuPrefix: `E2E3B-${RUN}-`,
-    q: run,
   };
 }

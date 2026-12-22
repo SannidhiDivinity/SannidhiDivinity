@@ -22,7 +22,7 @@ test.use({ storageState: storageStatePath('inventory_operator'), viewport: { wid
 
 let s: StockScenario;
 test.beforeEach(async ({ page }) => {
-  s = await seedStockScenario();
+  s = await seedStockScenario({ bulk: false }); // no bulk rows used here (fixture "Category tree hygiene")
   await installPointerSpy(page);
 });
 test.afterAll(async () => {

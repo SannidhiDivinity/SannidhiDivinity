@@ -45,13 +45,25 @@ async function visibleTables(page: Page): Promise<number> {
     }).length);
 }
 
-/** Column headers rendered visibly (a sr-only thead measures ≤ 1 px or is clipped). */
+/**
+ * Column headers a sighted user can see. A header is hidden when it, or any ancestor up to <main>, is not rendered,
+ * is clipped away (`clip: rect(0 0 0 0)` or Tailwind 4's sr-only `clip-path: inset(50%)`) or is a ≤ 1 px box that
+ * clips its overflow. The sr-only class sits on the <thead> (Part B §5 "sr-only thead"), so the <th> boxes themselves
+ * keep their size; CI 2860e02 counted them as visible when only the th's own `clip` was read.
+ */
 async function visibleColumnHeaders(page: Page): Promise<number> {
   return main(page)
     .locator('thead th')
     .evaluateAll((els) => els.filter((th) => {
+      for (let el: Element | null = th; el && el.tagName !== 'MAIN'; el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+        if (cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)') return false;
+        if (cs.overflow !== 'visible' && cs.display !== 'contents' && (r.width <= 1 || r.height <= 1)) return false;
+      }
       const r = th.getBoundingClientRect();
-      return r.width > 1 && r.height > 1 && getComputedStyle(th).clip !== 'rect(0px, 0px, 0px, 0px)';
+      return r.width > 1 && r.height > 1;
     }).length);
 }
 

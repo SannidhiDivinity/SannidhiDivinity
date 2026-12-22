@@ -12,6 +12,7 @@ import {
   seedBulkTooMany as seedBulkTooManyFixture,
   seedStockScenario as seedStockScenarioFixture,
   type BulkTooMany,
+  type SeedStockOptions,
   type StockScenario,
 } from '../../tests/fixtures/admin-stock';
 import { assertLocalDbUrl } from '../../tests/fixtures/local-db';
@@ -285,8 +286,8 @@ export type { AdminScenario };
 export type { BulkTooMany, StockScenario };
 
 /** WRITE. A fresh 03b stock scenario (tests/fixtures/admin-stock.ts) under a new run id. */
-export async function seedStockScenario(): Promise<StockScenario> {
-  return seedStockScenarioFixture(runId());
+export async function seedStockScenario(opts: SeedStockOptions = {}): Promise<StockScenario> {
+  return seedStockScenarioFixture(runId(), opts);
 }
 
 /** WRITE. An inactive category with 501 variants (BULK_TOO_MANY); once per spec file. */

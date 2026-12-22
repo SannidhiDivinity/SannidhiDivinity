@@ -194,6 +194,10 @@ test.describe('A11Y-8 / A11Y-16 lists and the preview', () => {
     await openPreview(page);
     const log = await startAnnouncementLog(page);
     const show = main(page).getByLabel(BULK_TEXT.show, { exact: true });
+    // Playwright's selectOption() sets the value and fires input/change but never focuses the select (CI 2860e02:
+    // toBeFocused timed out). A user changes it while it has focus, so focus it first; the check below still
+    // proves the change itself does not move focus away (no re-mount, no programmatic focus).
+    await show.focus();
     await show.selectOption({ label: 'Problems only' });
     await expect(show).toBeFocused();
     await page.waitForTimeout(800);

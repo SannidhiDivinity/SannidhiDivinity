@@ -105,7 +105,7 @@ test.describe('seeded history (@writes)', () => {
   let s: StockScenario;
   let newestFirst: HistRow[];
   test.beforeAll(async () => {
-    s = await seedStockScenario();
+    s = await seedStockScenario({ bulk: false }); // no bulk rows used here (fixture "Category tree hygiene")
     newestFirst = [...s.hist].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   });
   test.afterAll(async () => {
