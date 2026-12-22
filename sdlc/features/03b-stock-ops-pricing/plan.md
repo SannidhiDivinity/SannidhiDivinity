@@ -173,6 +173,8 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
 
 - Builder client-hooks timer fix (2026-12-22): `src/components/admin/catalogue/client-hooks.ts` (03a) and its six 03a callers (`image-uploader.tsx`, `image-list.tsx`, `category-image-section.tsx`, `product-form.tsx`, `variant-form.tsx`, `category-form.tsx`) changed outside the plan's file list, to fix a timer leak that failed CI `quality` on 2860e02.
 
+- Builder CI e2e shards (2026-12-22): requested change to `.github/workflows/ci.yml` (e2e as a 3-shard matrix) NOT made: `Blocked - needs tester`, see the session log entry "builder · CI e2e shards". ci.yml unchanged.
+
 ## Session log
 #### planner · plan draft · 2026-12-22
 - Read: CLAUDE.md, product.md, architecture.md (decision log to 2026-12-22 incl. explicit grants), roadmap.md (03b holds both locks; 03a dev migration still pending), 03b intent.md and spec.md (§0 D1–D8, conflicts C1–C20 / G1–G11, Part A §1–§10 incl. both migrations and rollbacks, Part B §0–§14, Part C §1–§9), 03a plan.md (format, lessons: CI types output, e2e locator fixes, dialog focus) and deploy-dev.md; code: `src/server/services/stock.ts`, `src/server/auth/session.ts`, `src/server/http/errors.ts` (`ADMIN_P0001`, `variantIdsFrom`), `src/app/admin/_shared/{run-action,action-result}.ts`, `src/app/admin/inventory/{page,actions}.tsx|ts`, `…/receive/page.tsx`, `src/components/admin/inventory/receive-form.tsx`, `src/components/admin/catalogue/catalogue-subnav.tsx`, `src/app/admin/page.tsx`, `src/lib/validation/{admin-catalogue,staff-roles}.ts`, `.github/workflows/ci.yml` (perf job + filter), `scripts/check-db-types.sh`, `package.json` scripts, tests layout (`supabase/tests` 00–28, `tests/db`, `tests/perf`, `tests/unit/**`, `e2e/**`), 03a action tests' contracts.
@@ -619,3 +621,19 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Certain] Budgets do not need fresh stats on the 500 bulk variants: the selection uses the category and `product_id` indexes, and local p95s are under 20 ms against 500 ms budgets without that analyze.
   - [Likely] autovacuum may analyze `product_variants` after the 500-row insert. That sets `last_autoanalyze`, not `last_analyze`, so AC-30 is unaffected (seen locally).
 - Next: orchestrator commits and reruns CI `perf`.
+
+#### builder · CI e2e shards · 2026-12-22
+- Read: `.github/workflows/ci.yml` (HEAD and 2860e02), `.github/workflows/regression.yml`, `playwright.config.ts`, `scripts/regression-summary.ts`, `tests/unit/ci/workflows.test.ts`.
+- Task: run ci.yml `e2e` as a matrix of 3 Playwright shards, each on its own ephemeral stack, per-shard evidence artifacts and summaries, `ci-result` requiring all shards.
+- Result: `Blocked - needs tester`. Two approved assertions in `tests/unit/ci/workflows.test.ts` pin the single-job shape:
+  1. Line 126 (`AC-30 timeouts: quality 10, db 10, e2e 15 minutes`): `expect(job('e2e')['timeout-minutes']).toBe(15);`. Note: the e2e job timeout is 15 min on 2860e02 and HEAD, not 20 (20 is `perf`); moving shards to 20 would break this.
+  2. `AC-31 %s uploads evidence: name, paths, if: always(), 90 days` (it.each over quality, db, e2e): `expect(String(w.name).replace(/\s+/g, '')).toBe(`evidence-ci-\${{github.run_id}}-${name}`);` requires the e2e artifact to be named exactly `evidence-ci-${{ github.run_id }}-e2e`. In a matrix every shard would upload that same name and `actions/upload-artifact@v4` refuses duplicate names (or, with `overwrite`, drops the other shards' evidence). Per-shard names (`...-e2e-<shard>`) fail this assertion. Splitting the upload into a shard-1-only step with the exact name plus a second step for the others would satisfy the letter but not the intent, so not done.
+  - Not blocking: `--job e2e-${{ matrix.shard }}` would still pass `--job\s+e2e\b`; jobs list, `needs`, start/status/cache/build/test-order assertions all work with a matrix job.
+- Produced: this entry and the Deviations note only. No source or workflow change.
+- Results: `npx vitest run tests/unit/ci` 143/143 green on the unchanged ci.yml. lint/typecheck/test:db/test:e2e/build not run (no code change).
+- Design ready for when the tests are updated: `strategy: { fail-fast: false, matrix: { shard: [1, 2, 3] } }`, `npm run test:e2e -- --pass-with-no-tests --shard=${{ matrix.shard }}/3`, summary `--job e2e-${{ matrix.shard }}`, artifact `evidence-ci-${{ github.run_id }}-e2e-${{ matrix.shard }}` (90 days), `ci-result` unchanged (`needs.e2e.result` is the aggregate of all shards: failure/cancelled if any shard is). The `exclusive` project (@local-only, workers 1, depends on mobile-360 + desktop) needs no special casing: Playwright shards across all projects, so each @local-only test still runs exactly once, serially, in whichever shard gets it, and that shard runs its dependency slice first on its own stack (store_admin isolation is per stack). regression.yml and `scripts/regression-summary.ts` need no change.
+- Assumptions / open issues:
+  - [Certain] the two assertions above are the only ones that conflict.
+  - [Likely] 3 shards x 15 min is enough (1604 of ~2,200 passed in one 15-min job, including stack start and build).
+  - [Uncertain] whether Raja wants per-shard timeout 15 (current test) or 20 (as asked).
+- Next: tester updates assertions 1 and 2 (Raja approval, as for the 02 `perf` change) to accept the matrix shape and per-shard names; then builder applies the design above.
