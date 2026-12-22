@@ -114,3 +114,60 @@ export const SECTION_COPY = [
   'Variant inactive',
   'View only. You can receive stock. Ask a store admin to change product details.',
 ] as const;
+
+// ---- 03a steps 15–19: the nine screen components the builder deferred from step 14 (plan Deviations, step 14).
+export const PAGE_HEADER = { backArrow: '‹' } as const;
+
+export const SUBNAV = {
+  catalogueLabel: 'Catalogue sections',
+  productLabel: 'Product sections',
+  products: 'Products',
+  categories: 'Categories',
+  details: 'Details',
+  variants: (n: number) => `Variants (${n})`,
+  images: (n: number) => `Images (${n})`,
+  history: 'History',
+} as const;
+
+export const VIEW_ONLY = 'View only. You can receive stock. Ask a store admin to change product details.';
+
+export const SLUG = {
+  helper: (prefix: string, slug: string) => `Used in the web address: ${prefix}${slug}`,
+  liveWarning: 'Changing this breaks links people have shared.',
+} as const;
+
+export const SORT_ORDER = { label: 'Display order', helper: 'Lower numbers show first.' } as const;
+
+export const STOCK_FIGURES = {
+  onHand: 'On hand',
+  reserved: 'Reserved',
+  available: 'Available',
+  // 02 StockBadge copy (messages.catalogue.stock), reused on admin screens (Part B §2)
+  in_stock: 'In stock',
+  low_stock: 'Only a few left',
+  out_of_stock: 'Out of stock',
+} as const;
+
+export const UNSAVED = {
+  title: 'Leave without saving?',
+  body: 'Your changes to this page will be lost.',
+  stay: 'Stay',
+  leave: 'Leave',
+} as const;
+
+export const UPLOADER = {
+  choose: 'Choose an image',
+  helper: 'JPEG, PNG, WebP or AVIF, up to 5 MB, at least 800 px on the longest side.',
+  alt: 'Alt text',
+  upload: 'Upload image',
+  replace: 'Replace image',
+  uploading: 'Uploading…',
+  added: 'Image added.',
+  wrongType: 'Choose a JPEG, PNG, WebP or AVIF image.',
+  tooLarge: /This image is 6(\.0)? MB\. Choose one up to 5 MB\./,
+  tooSmall: (w: number, h: number) => `This image is ${w} × ${h} px. Choose one at least 800 px on its longest side.`,
+  altShort: 'Describe the image in at least 3 characters.',
+  failed: "The image didn't upload. Check your connection and try again.",
+  limit: 'This product already has 8 images. Hide one to add another.',
+  limitNote: 'You have 8 images, the most allowed. Hide one to add another.',
+} as const;

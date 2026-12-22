@@ -338,3 +338,21 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Certain] `createImageUploadAction` revalidates the images page (test contract: every action revalidates an `/admin/` path); step 19's uploader must keep its captured key across that re-render (see Deviations).
   - [Uncertain] Field copy without Part B text (`adminCatalogue.fields.name`, `nameTa`, `parentId`, `sortOrder`, `labelTa`, `size`, `idempotencyKey`/`variantId` "Reload the page and try again.") is builder-written; designer may refine in the screen steps.
 - Next: tester — step 15 tests (`catalogue-pages-require-role`, `seedAdminScenario` shapes, e2e helpers and specs); builder — step 15 after them; CI — confirm step 6 storage-api in the `e2e` job.
+
+#### tester · steps 15–21 (tests first) · 2026-12-22
+- Read: CLAUDE.md, architecture.md, roadmap.md, spec.md (Part A AC-1–AC-41, C1–C22, A11Y, NFR; Part B §1–§10 copy; Part C test plan), plan.md steps 15–21, Deviations (builder deferred nine components to 15–19) and the builder 11–14 log; existing fixtures, `tests/unit/ci/smoke-tags.test.ts`, playwright config, ci.yml.
+- Produced:
+  - Fixtures: `tests/fixtures/admin-catalogue.ts` (`seedAdminScenario` implemented: inactive root + child toggled 11×, threeVariant / noVariant / singleVariant / images / eightImages / upload / history (21 entries incl. a former-staff actor) / prefixPair / ready / 26 paging products; `SCENARIO`, `COPY`, types), `tests/fixtures/admin-catalogue-copy.ts` (appended screen copy), `tests/fixtures/load-component.ts`.
+  - Unit: `tests/unit/admin/catalogue-pages-require-role.test.ts` (13 routes × 7 principals); nine component tests in `tests/unit/components/admin-catalogue/` (AdminPageHeader, CatalogueSubnav, ProductSubnav, ViewOnlyBanner, SortOrderInput, VariantStockFigures, SlugInput, UnsavedGuard, ImageUploader; props contracts in each header).
+  - e2e: helpers `e2e/helpers/admin-catalogue.ts`, `e2e/helpers/admin-images.ts` (local Storage only); specs `e2e/smoke/admin-catalogue-gate.spec.ts`, `e2e/admin/catalogue-{access,readonly,products,conflict,visibility,categories,variants,images,storage-policy,forbidden-writes,history}.spec.ts`, `e2e/admin/inventory-{readonly,receive}.spec.ts`. Every data-writing test tagged `@writes`; visibility spec also `@local-only`.
+- Results: `npm run lint` 0 · `npm run typecheck` 0 · `npm run test` 80 failed / 2510 passed / 54 skipped; the failures are only the 10 new unit files (nine components fail to import; page test red because routes are missing or still ComingSoon). Smoke-tags guard 24/24 green with the new specs. Nine component tests 113/113 green against a throwaway reference (deleted); negative controls (new key on retry, slug always following source) turned 3 red. e2e not run (no Docker here); `playwright --list` resolves every spec.
+- State: done for tests; steps 15–21 stay unticked until the builder makes them green.
+- Assumptions / open issues:
+  - [Certain] Builder contract: ci.yml `e2e` job must export `DB_URL` (local owner connection, like the perf job); `seedAdminScenario` and the SQL helpers refuse non-local hosts.
+  - [Certain] `e2e/smoke/admin-catalogue-gate.spec.ts` already passes via the proxy (regression pin).
+  - [Likely] Locked variant edit form still posts the `sku` field (SKU-lock replay test rewrites it).
+  - [Likely] Category toggle buttons named "Activate category" / "Deactivate category" (Part B gives no literal).
+  - [Likely] Part B "Another variant already uses SKU {SKU}." differs from current en.ts skuTaken copy; e2e asserts Part B. Conflict difference label "Price" per Part B §9.
+  - [Likely] IO product-list search form is exempt from the A11Y-13 zero-input rule.
+  - [Uncertain] Seed SQL not run against a real Supabase stack; first CI e2e run is its proof.
+- Next: builder — step 15 (pages + components), then 16–21; CI must provide DB_URL to the e2e job.
