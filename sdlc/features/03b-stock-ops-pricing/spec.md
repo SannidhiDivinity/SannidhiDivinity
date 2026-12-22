@@ -860,7 +860,7 @@ Role short names: SA store_admin · IO inventory_operator · FO fulfilment_opera
 | `/admin/inventory/variants/<variantId>/adjust` | Adjust stock (§4) | ✓ | ✓ | 403 |
 | `/admin/inventory/variants/<variantId>/history` | Stock history for one variant (§5) | ✓ | ✓ | 403 |
 | `/admin/catalogue/prices` | Bulk price update (§8) | ✓ | **403** (no sub-nav link) | 403 |
-| `/admin/catalogue/products/<id>/variants` | 03a Variants list: adds "Adjust stock" and "Stock history" links (§9) | ✓ | ✓ | 403 |
+| `/admin/catalogue/products/<id>/variants` | 03a Variants list: adds "Adjust" and "History" links (names "Adjust stock for {SKU}", "Stock history for {SKU}"; §9) | ✓ | ✓ | 403 |
 | `/admin/catalogue/products/<id>/history` | 03a History: bulk entries carry the batch reference (§9) | ✓ | 403 (unchanged) | 403 |
 
 Unknown or malformed `<variantId>` → admin 404. The 403 page is the 01 AccessDenied content, which names nothing about the refused section.
@@ -897,8 +897,9 @@ New (proposed). Shared ones are marked **shared** and the builder places them un
 **Changes only.** Everything else in 03a §10 stays (search, stock filter, order, states).
 - Intro text stays "Find a variant to receive stock." (03a e2e asserts it); the sub-nav and the row links make adjust and history easy to find.
 - The inventory sub-nav (§1) sits under the h1.
-- Each row's action cell holds three links. Mobile (< 640): "Receive stock" full width on its own line (secondary button style, 48 px), then "Adjust" and "History" side by side, each half width (≥ 156 px at 360) and 48 px tall. 640–1023 px (2-column cards): the same stacking inside each card. Desktop table: the "Action" column holds the three links in a row, wrapping if needed.
-- Accessible names include the SKU: "Receive stock for {SKU}" (03a), "Adjust stock for {SKU}", "Stock history for {SKU}". Visible text stays short.
+- Each row's action cell holds three links. Mobile (< 640): "Receive stock" full width on its own line (secondary button style, 48 px), then "Adjust" and "History" side by side, each taking half of the action line's width minus the 8 px gap between them (the two within 1 px of each other) and 48 px tall, never below 44 × 48. 640–1023 px (2-column cards): the same stacking inside each card. Desktop table: the "Action" column holds the three links in a row, wrapping if needed.
+  - *Amendment (review, 2026-12-22):* was "each half width (≥ 156 px at 360)". 156 px assumed the full 328 px content width; inside a card (03a variant card, inventory and low-stock cards: `p-4` plus border) the line is 294 px, so each link is 143 px. The rule is now relative to the line it sits in, with the A11Y-14 floor (44 × 48) as the hard limit. The shipped layout already meets it; no change to the card padding.
+- Visible text is "Receive stock", "Adjust" and "History" on every list that carries these links (inventory list, low-stock list, 03a Variants list). Accessible names include the SKU: "Receive stock for {SKU}" (03a), "Adjust stock for {SKU}", "Stock history for {SKU}". Each name contains its visible label (WCAG 2.5.3 Label in Name: "Adjust" ⊂ "Adjust stock for …", "History" ⊂ "Stock history for …"). The variant stock nav (§1) keeps its own short labels "Receive" / "Adjust" / "History".
 - Adjust is allowed for inactive variants and products (stock counts are real whatever the shop shows), as receive is.
 
 ## 4. Adjust stock `/admin/inventory/variants/<variantId>/adjust`
@@ -915,7 +916,8 @@ New (proposed). Shared ones are marked **shared** and the builder places them un
 4. Textarea "Note" (≤ 200, character count, helper "Required when the reason is Other. For example: 'Rain damage in the store room'. Don't enter customer details."). It becomes `aria-required="true"` when Other is chosen; the visible label then reads "Note (required)". Otherwise it is optional.
 5. Primary "Review" (48 px, full width on mobile).
 
-**Desktop (≥ 1024):** two columns: variant summary and figures on the left (360 px, sticky), the form on the right (max 480 px). The two RadioGroups render their options in two columns when the width allows.
+**Desktop (≥ 1024):** the same single column as at 360 px: header (variant summary and figures), variant stock nav, then the form at max 480 px. The two RadioGroups render their options in two columns from 1024 px.
+- *Amendment (review, 2026-12-22):* was "two columns: variant summary and figures on the left (360 px, sticky), the form on the right". Shipped as one column, which matches the 03a receive page (the same header block and nav), keeps the figures directly above the fields they constrain, and meets reflow and 360 px rules. Accepted; no builder change.
 
 **Confirmation (ConfirmDialog):**
 - Remove: title "Remove {qty} from {SKU}?" body "{product}, {label}. Reason: {reason}." then BeforeAfter lines "On hand: {before} → {after}" and "Available: {before} → {after}", and the note if given. Buttons "Remove from stock" (primary, not destructive: it is a normal task) / "Go back".
@@ -929,6 +931,8 @@ New (proposed). Shared ones are marked **shared** and the builder places them un
 
 **Success:** ResultBox replaces the form. h2 "Stock adjusted" (focus moves to it). Text: "{qty} removed from {SKU} ({reason}). On hand is now {onHand}, available {available}." or "{qty} added to {SKU} ({reason}). On hand is now {onHand}, available {available}." Figures are the server's. VariantStockFigures at the top update to the server's figures. Links: "Adjust again" (fresh form and key, focus to the "Change" legend's first radio), "View stock history" (to §5, `from` kept), "Back to {Inventory | Low stock | product}" per `from`.
 - **Replayed:** "This adjustment was already recorded. It was not counted twice."
+- **Without JavaScript:** a successful adjust re-renders the page with the server's new figures in the header (VariantStockFigures) and a fresh, empty form with a new key; no ResultBox is shown. Refusals and validation errors still render their FormAlert / field errors without JS.
+  - *Amendment (review, 2026-12-22):* the success box was implied for no-JS too. Accepted as progressive enhancement: staff use JS-capable browsers, the page reload is a change of context rather than an in-page status message (WCAG 4.1.3 does not apply), and the new on-hand figure is visible at the top. Known limit for Raja: a no-JS user who does not notice the new figures could submit the same adjustment again, and it would be recorded as a second adjustment (fresh key, fresh on-hand reference). Candidate for the 08 accessibility pass: render the ResultBox from the action state on the no-JS path.
 
 **States:**
 | State | Behaviour / copy |
@@ -1031,12 +1035,13 @@ Appears below step 2 after "Preview changes". Focus moves to its h2 "Preview" (`
 **BatchProblems** (only when an included row breaks a rule; `role="alert"` box, error border on #FCEBEA, error icon): h3 "{n} variants can't take this change", list of links, each to its row (moves focus to the row's include checkbox): "BRS-KV-12: new price ₹2,420 is above its MRP ₹2,199" · "CMP-TAB-50: new price would be ₹0 or less" · "{SKU}: new price would be above ₹10,00,000" · "{SKU}: new MRP would be above ₹10,00,000" (keyed by `PRICE_ABOVE_MRP`, `PRICE_NOT_POSITIVE`, `PRICE_TOO_HIGH`, `MRP_TOO_HIGH`). Footer text: "Untick these variants, tick 'Change MRP by the same rule', or change the rule and preview again. Nothing is changed until every included variant is valid."
 **Rows** (cards below 1024 px; table above with caption "Price changes, {n} variants"): problem rows first, then by product name and variant order.
 - Checkbox "Include {SKU}" (accessible name includes the SKU; visible text "Include"; checked by default; 44 px target).
-- Product name (Tamil below), variant label, "SKU: {SKU}", StatusBadge (inactive variants and products labelled, since they are included when the filter allows).
+- Product name (English), variant label (English), "SKU: {SKU}", StatusBadge (inactive variants and products labelled, since they are included when the filter allows).
 - Price: BeforeAfter "₹1,000 → ₹1,100 (+₹100)".
 - MRP: BeforeAfter "₹1,200 → ₹1,320" when ticked, otherwise "₹1,200 (unchanged)".
 - Row result, text plus icon: "Will change" (success) · "No change" (ink-600, row is skipped and writes no audit entry) · "Problem: {reason}" (error, same text as in BatchProblems).
 - Unticked rows stay in place, dimmed to ink-600 text (contrast kept), with the result "Not included".
 Desktop columns: Include, Product, Variant, SKU, Price, MRP, Status, Result.
+- *Amendment (review, 2026-12-22):* was "Product name (Tamil below)". `bulk_price_preview` (Part A) returns no Tamil name or label, so the preview shows English names plus the SKU, which identifies every row uniquely. Adding Tamil here needs an architect change to the read function and is deferred (Tamil UI is a later roadmap item).
 **Header controls** above the rows: "Include all" / "Include none" (secondary buttons, 44 px), and a Select "Show" (All rows · Problems only · Will change · No change · Not included) that filters the visible rows client-side (the summary counts never change with this filter; a polite announcement "Showing 2 rows: problems only").
 **Apply:** primary "Apply new prices to {n} variants" under the rows and repeated under the summary (both are the same action; the top one saves scrolling 500 rows). It is always rendered and enabled:
 - If any included row has a problem, activating it opens no dialog: focus moves to BatchProblems, and the polite region says "Fix 2 problems before applying."
@@ -1074,7 +1079,8 @@ Desktop columns: Include, Product, Variant, SKU, Price, MRP, Status, Result.
 **Desktop (≥ 1024):** steps 1 and 2 side by side (step 1 left, step 2 right), preview full width below with the table. The summary and top Apply button stick to the top of the preview while scrolling (`position: sticky`; not sticky under 640 px, to keep the small viewport free).
 
 ## 9. Touch-ups to 03a screens
-- **Variants list** (03a §5): each variant gets "Adjust stock" (name "Adjust stock for {SKU}") and "Stock history" (name "Stock history for {SKU}") next to "Receive stock", for SA and IO, carrying `from=product`. Mobile: the three stock links follow the 03b §3 layout; SA's "Edit" and "Activate" stay above them.
+- **Variants list** (03a §5): each variant gets the links "Adjust" (name "Adjust stock for {SKU}") and "History" (name "Stock history for {SKU}") next to "Receive stock", for SA and IO, carrying `from=product`. Mobile: the three stock links follow the 03b §3 layout (half of the card's action line each, ≥ 44 × 48); SA's "Edit" and "Activate" stay above them.
+  - *Amendment (review, 2026-12-22):* the visible text was "Adjust stock" / "Stock history" here but "Adjust" / "History" in §3. Shipped and now specified: "Adjust" / "History" on every list (they fit the half-width links at 360 px; accessible names unchanged and still contain the visible text).
 - **Product history** (03a §8, SA only): an entry written by a bulk update shows a second line in ink-600: "Bulk price update · ref {short batch id}". Entries from one batch are not grouped (each product shows its own variants' entries only).
 - **Variant form** (03a §5): unchanged. "Low-stock alert at" stays SA-only.
 - **Receive page** (03a §11): gains the variant stock nav and uses the shared ResultBox; copy and behaviour unchanged.
@@ -1091,7 +1097,7 @@ Desktop columns: Include, Product, Variant, SKU, Price, MRP, Status, Result.
 | Change direction clears reason | Stays on the radio | "Reason cleared. Choose a reason for adding stock." |
 | History or low-stock filter / page change | Stays on the control used; after page change, the summary line | Summary line `role="status"` |
 | Preview built | Preview h2 | Summary `role="status"` |
-| Include / exclude a row, Include all / none | Stays on the control | Updated counts (debounced 500 ms, once) |
+| Include / exclude a row, Include all / none | Stays on the control | Updated counts (debounced 500 ms, once). The row's result ("Not included" / its result) and both Apply button labels update at once; the summary counts line is the `role="status"` region, so it shows and announces the settled counts after 500 ms. *Amendment (review, 2026-12-22):* accepted as shipped; immediate visible counts with a separate debounced live region are not required (the immediate Apply label already shows the new total next to the user's action). |
 | Apply with problems | BatchProblems heading | "Fix {n} problems before applying." |
 | Apply with stale preview | "Preview changes" button | "Preview is out of date." (once, when it became stale) |
 | Prices applied | ResultBox h2 "Prices updated" | `role="status"` |
@@ -1128,7 +1134,7 @@ Fixtures needed (invented data only): a variant with on hand 12, reserved 0, ale
 - **A11Y-15 (contrast and no colour alone):** Given all 03b screens, Then text is 4.5:1 and borders, focus rings and checkbox/radio outlines 3:1 (ui-reference tokens; no gold-400/500 text on ivory). Stock status, movement type, signed changes (sign + word + icon), row results ("Will change", "No change", "Problem", "Not included"), warnings and the admin card counts each carry text and an icon, never colour alone; a forced-colors (Windows High Contrast) screenshot still distinguishes them.
 - **A11Y-16 (reduced motion and live regions):** Given `reducedMotion: 'reduce'`, Then transitions compute to ≤ 0.01 s and busy states show the static "Loading…" / "Building preview…" / "Applying…". Given list filters, row include changes, direction changes and successes, Then each produces exactly one announcement through the single polite region (errors through `role="alert"`), and include changes are debounced so ticking 5 rows quickly announces once.
 - **A11Y-17 (headings and titles):** Given each 03b screen, Then there is exactly one h1, sections are h2 in visual order (bulk prices: "Choose variants", "Choose the change", "Preview"), history and low-stock cards use h3, and `document.title` follows §11 and is unique per page. The inventory sub-nav, catalogue sub-nav and variant stock nav are `nav` landmarks with unique labels and `aria-current="page"` on the current link.
-- **A11Y-18 (Tamil-ready):** Given a product with a Tamil name and a variant with a Tamil label, Then on the adjust, history, low-stock and preview screens each Tamil value has `lang="ta"` and wraps without horizontal scroll at 360 px; reasons and movement types render from catalogue keys (no hard-coded English in components).
+- **A11Y-18 (Tamil-ready):** Given a product with a Tamil name and a variant with a Tamil label, Then on the adjust, history and low-stock screens each Tamil value has `lang="ta"` and wraps without horizontal scroll at 360 px; reasons and movement types render from catalogue keys (no hard-coded English in components). *Amendment (review, 2026-12-22):* the bulk price preview is out of this criterion's scope (it shows English names plus SKU, §8.3); the earlier wording made its preview check vacuous. Tester: Part C §2.2 row A11Y-18 should drop "preview" to match.
 - **A11Y-19 (history usable):** Given the 30-row history, Then page 1 shows 25 newest-first rows and page 2 the rest; filtering Type "Adjusted" and a date range shows only matching rows with the summary updated in `role="status"`; each row states its change as "On hand −5" with sr-only "removed", and its actor; an inverted date range shows the "To" error and writes nothing to the URL.
 - **A11Y-20 (low-stock correctness on screen):** Given the fixtures, Then the low-stock list shows the out-of-stock active variant first, includes threshold-0/available-0, counts reserved stock (10 on hand, 8 reserved, alert 5 → listed as available 2), excludes the inactive product's variant, and the admin home card and the sub-nav count show the same totals.
 
