@@ -27,14 +27,15 @@
 //           800–10 000 px. Any reject (missing object included) → storage.remove([path]) then AppError
 //           IMAGE_INVALID (400, details.fieldErrors.file); no row is written;
 //       (3) insert ONE active row { id: imageId, product_id, storage_path: path, alt_text, width, height (measured),
-//           sort_order = max(sort_order of the product's active images) + 10, or 10 when it has none };
+//           sort_order = max(sort_order of ALL the product's images, hidden included) + 10, or 10 when it has
+//           none (G6, review 2026-12-22: a hidden image's slot is never reused) };
 //           23505 on product_images_pkey (concurrent retry) → step (1) again → replayed;
 //           IMAGE_LIMIT from the database (another admin attached meanwhile) → storage.remove([path]) and the
 //           IMAGE_LIMIT error (AC-16: "If the object was already uploaded, attachImage removes it").
 //       storage.remove is only ever called with exactly [path] of the image being attached.
 //   updateImage(db, id, patch: { altText?: string; isActive?: boolean }, expectedUpdatedAt): Promise<{ image; replayed }>
 //       FR-5 / AC-34 like every update: `.eq('updated_at', expectedUpdatedAt)` with the string verbatim (C22);
-//       hide = is_active false (sort_order kept); show = is_active true AND sort_order = max(active) + 10 (AC-17);
+//       hide = is_active false (sort_order kept); show = is_active true AND sort_order = max(all, hidden incl.) + 10 (AC-17, G6);
 //       0 rows → re-read: row already holds the SUBMITTED values (altText / isActive; for a show that is
 //       is_active = true, whatever its sort_order) → { replayed: true }, nothing written; else CONFLICT with
 //       details { current: { altText, isActive }, updatedAt, updatedBy }. Malformed token → VALIDATION_FAILED
@@ -363,6 +364,21 @@ describe('AC-15 attachImage: verify the uploaded bytes, then insert one active r
     expect(out.image.sortOrder).toBe(40);
   });
 
+  it('G6 a new image goes after hidden images too: sort_order = max over ALL the product\'s images + 10', async () => {
+    const { prod, other, seed } = catalogue((pid) => [
+      image(pid, { sort_order: 10 }),
+      image(pid, { sort_order: 20 }),
+      image(pid, { sort_order: 50, is_active: false }),
+    ]);
+    seed.product_images.push(image(other.id as string, { sort_order: 900 })); // another product never counts
+    const { fake, db } = setup(seed);
+    const id = idFromKey(SA, KEY);
+    putObject(fake, `products/${prod.id}/${id}.png`, fileBytes('ok-1200x900.png'));
+    const out = await svc.attachImage(db, attachInput(prod.id as string, id, 'png'));
+    expect(out.image.sortOrder).toBe(60);
+    expect(fake.row('product_images', id)?.sort_order).toBe(60);
+  });
+
   it('AC-15 the exactly-5 242 880-byte PNG is accepted (boundary)', async () => {
     const { prod, seed } = catalogue();
     const { fake, db } = setup(seed);
@@ -530,6 +546,21 @@ describe('AC-17 / AC-34 updateImage: alt text, hide, show with the updated_at to
     const out = await svc.updateImage(db, hidden.id as string, { isActive: true }, hidden.updated_at as string);
     expect(out.image).toMatchObject({ isActive: true, sortOrder: 30 });
     expect(fake.row('product_images', hidden.id as string)).toMatchObject({ is_active: true, sort_order: 30 });
+  });
+
+  it('G6 show: the re-activated image goes after hidden images too (max over ALL the product\'s images + 10)', async () => {
+    const { other, seed } = catalogue((pid) => [
+      image(pid, { sort_order: 10 }),
+      image(pid, { sort_order: 20 }),
+      image(pid, { sort_order: 40, is_active: false }),
+      image(pid, { sort_order: 50, is_active: false }),
+    ]);
+    seed.product_images.push(image(other.id as string, { sort_order: 900 })); // another product never counts
+    const shown = seed.product_images[2] as Row;
+    const { fake, db } = setup(seed);
+    const out = await svc.updateImage(db, shown.id as string, { isActive: true }, shown.updated_at as string);
+    expect(out.image).toMatchObject({ isActive: true, sortOrder: 60 });
+    expect(fake.row('product_images', shown.id as string)).toMatchObject({ is_active: true, sort_order: 60 });
   });
 
   it('AC-17 show at 8 active images → IMAGE_LIMIT, row unchanged', async () => {

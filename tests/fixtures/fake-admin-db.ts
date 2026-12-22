@@ -25,7 +25,9 @@
 //   readable by store_admin only; profiles: store_admin reads all, others their own. delete → throws (AC-20:
 //   03a never deletes).
 // - Embeds follow the real foreign keys (one select = one round-trip): products → categories (category_id),
-//   categories → categories (parent, hint `parent_id` or `categories_parent_id_fkey`), products →
+//   categories → categories (parent, hint `parent_id` or `categories_parent_id_fkey`; with option
+//   `selfEmbed: 'children'` the hinted self-embed comes back as the CHILD categories array instead, the
+//   one-to-many shape hosted PostgREST can return for `categories!parent_id` — 03a G5), products →
 //   product_variants / product_images, product_variants → inventory_levels (one-to-one: an object) and
 //   stock_movements (`stock_movements(count)` → [{ count }]), any `updated_by` → profiles. audit_log has no FK
 //   to profiles (PGRST200), like the real schema. `!inner` drops parents whose embed is empty.
@@ -476,7 +478,15 @@ function sortRows(rows: Row[], orders: OrderSpec[]): Row[] {
 
 // ---------------------------------------------------------------- the fake
 
-export type FakeAdminDbOptions = { caller?: Caller };
+export type FakeAdminDbOptions = {
+  caller?: Caller;
+  /**
+   * G5: shape of a hinted self-referencing embed (`parent:categories!parent_id(...)`). 'parent' (default): the
+   * many-to-one parent object (or null). 'children': the one-to-many side, an array of the row's child
+   * categories, as hosted PostgREST can resolve the column hint. Services must not trust it as the parent.
+   */
+  selfEmbed?: 'parent' | 'children';
+};
 
 export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbOptions = {}) {
   const tables = Object.fromEntries(TABLES.map((t) => [t, (init[t] ?? []).map((r) => clone(r))])) as Tables;
@@ -509,8 +519,12 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
         const flags = bangs.split('!').filter(Boolean);
         const innerJoin = flags.includes('inner');
         const hint = flags.find((f) => f !== 'inner' && f !== 'left');
-        const rel = resolveRel(table, target, hint);
-        if ('code' in rel) return { error: rel };
+        const resolved = resolveRel(table, target, hint);
+        if ('code' in resolved) return { error: resolved };
+        const rel: Rel =
+          opts.selfEmbed === 'children' && hint && resolved.target === table && resolved.kind === 'one'
+            ? { kind: 'many', target: resolved.target, localCol: 'id', remoteCol: resolved.localCol }
+            : resolved;
         const key = alias ?? target;
         const related = tables[rel.target].filter((r) => r[rel.remoteCol] === row[rel.localCol] && row[rel.localCol] != null && canRead(caller, rel.target, r));
         if (inner.trim() === 'count') {

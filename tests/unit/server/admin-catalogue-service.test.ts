@@ -1169,6 +1169,79 @@ describe('getProductAdmin (AC-35, AC-36, AC-37 b/c, FR-2)', () => {
   });
 });
 
+// G5 (review 2026-12-22): hosted PostgREST can resolve `parent:categories!parent_id(...)` to the one-to-many side,
+// so `parent` arrives as the row's CHILD categories array. The services must show the real parent (read by
+// parent_id), never a child, and never treat the array as "no parent" / "inactive parent". Both embed shapes run.
+describe('G5 parent category when the self-embed returns the children array', () => {
+  const SHAPES = ['parent', 'children'] as const;
+  function setupShape(seed: Partial<Tables>, selfEmbed: (typeof SHAPES)[number]) {
+    const profiles = [profileRow(SA, SA_EMAIL), profileRow(SA2, SA2_EMAIL), profileRow(IO, IO_EMAIL)];
+    const fake = createFakeAdminDb({ ...seed, profiles }, { caller: AS_SA, selfEmbed });
+    return { fake, db: fake.client as unknown as Db };
+  }
+  function tree(parentActive: boolean) {
+    const top = category({ is_active: parentActive, name: 'Pooja items' });
+    const sub = category({ parent_id: top.id, is_active: true, name: 'Lamps' });
+    const sibling = category({ parent_id: top.id, is_active: !parentActive, name: 'Incense' });
+    const inSub = product(String(sub.id), { is_active: true });
+    const inTop = product(String(top.id), { is_active: true });
+    const seed: Partial<Tables> = {
+      categories: [top, sub, sibling],
+      products: [inSub, inTop],
+      product_variants: [variant(String(inSub.id), { is_active: true }), variant(String(inTop.id), { is_active: true })],
+    };
+    return { top, sub, sibling, inSub, inTop, seed };
+  }
+
+  it('fixture: selfEmbed "children" really returns the child categories array for categories!parent_id', async () => {
+    const t = tree(true);
+    const { fake } = setupShape(t.seed, 'children');
+    const { data, error } = await (fake.client as unknown as { from: (t: string) => any }) // eslint-disable-line @typescript-eslint/no-explicit-any
+      .from('categories')
+      .select('id, parent:categories!parent_id(id, name)')
+      .eq('id', String(t.top.id))
+      .single();
+    expect(error).toBeNull();
+    expect(Array.isArray(data.parent)).toBe(true);
+    expect((data.parent as Row[]).map((c) => c.name).sort()).toEqual(['Incense', 'Lamps']);
+  });
+
+  for (const shape of SHAPES) {
+    it(`G5 [${shape}] getProductAdmin: a sub-category's parent is its real parent (name, active state), not a child`, async () => {
+      for (const parentActive of [true, false]) {
+        const t = tree(parentActive);
+        const { db } = setupShape(t.seed, shape);
+        const d = await s10.getProductAdmin(db, String(t.inSub.id));
+        expect(d?.category).toMatchObject({ id: t.sub.id, name: 'Lamps', isActive: true, parent: { id: t.top.id, name: 'Pooja items', isActive: parentActive } });
+        expect(d?.readiness.parentActive).toBe(parentActive);
+        expect(d?.visibility).toBe(parentActive ? 'live' : 'category_inactive');
+      }
+    });
+
+    it(`G5 [${shape}] getProductAdmin: a top-level category with sub-categories has NO parent (a child is never shown as parent)`, async () => {
+      const t = tree(true);
+      const { db } = setupShape(t.seed, shape);
+      const d = await s10.getProductAdmin(db, String(t.inTop.id));
+      expect(d?.category).toMatchObject({ id: t.top.id, name: 'Pooja items', isActive: true, parent: null });
+      expect(d?.readiness.parentActive).toBe(true);
+      expect(d?.visibility).toBe('live');
+    });
+
+    it(`G5 [${shape}] categoryImpact of a sub-category follows the real parent's active state`, async () => {
+      const on = tree(true);
+      expect(await svc.categoryImpact(setupShape(on.seed, shape).db, String(on.sub.id))).toEqual({ liveProducts: 1 });
+      const off = tree(false);
+      expect(await svc.categoryImpact(setupShape(off.seed, shape).db, String(off.sub.id))).toEqual({ liveProducts: 0 });
+    });
+
+    it(`G5 [${shape}] categoryImpact of a top-level category is not affected by its children in the embed`, async () => {
+      const t = tree(true);
+      // top active; sub active (1 live product), sibling inactive; top's own product live → 2
+      expect(await svc.categoryImpact(setupShape(t.seed, shape).db, String(t.top.id))).toEqual({ liveProducts: 2 });
+    });
+  }
+});
+
 describe('productHistory / categoryHistory (AC-14, C13, C15)', () => {
   function historySeed() {
     const c = category({ slug: 'lamps' });
