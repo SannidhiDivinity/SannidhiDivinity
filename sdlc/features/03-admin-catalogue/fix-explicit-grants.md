@@ -188,3 +188,15 @@ Existing tests 05, 07, 10, 11 and 13 must pass unchanged; none of their expectat
 - Produced: this doc and an architecture.md decision-log row. 03 has no plan.md yet, so this log lives here.
 - State: proposed. Waiting for Raja's approval, the lock move to 03 on main, and the dev apply.
 - Next: tester writes the two test files in §5 (red), then the builder adds the migration and rollback exactly as in §4.
+
+#### tester · hotfix explicit grants tests (§5) · 2026-12-22
+- Read: CLAUDE.md, architecture.md, this doc, all 7 migrations, pgTAP 00/07/13, tests/unit/supabase conventions.
+- Produced: `supabase/tests/19_api_grants.test.sql` (pgTAP, plan 49: (a) 9 tables + unlisted-relation check, (b) column grants, (c) 23 functions + unlisted-function check, (d) sequences, (e) 8 schema/private checks, (f) pg_default_acl + probe table/function created and rolled back, (g) postgres ownership); `tests/unit/supabase/migration-grants.test.ts` (R1–R4 plus a parser self-check on synthetic SQL).
+- Results (red, before the migration): unit 2/14 fail, R1 (9 tables) and R2 (15 functions), self-check and R3/R4 pass. pgTAP on scratch PG16 `/tmp/pgv` (Supabase stub, 7 migrations): 26/49 fail: (a) 7 identity/catalogue tables, (b), (c) 13 functions (PUBLIC on health/is_spec_list, service_role on trigger/staff functions), (f) 3. With §4 SQL applied on a throwaway copy (reference, then dropped): 19 49/49; 00–18 all pass (17 with seed.sql); unit 15/15 with §4 migration + rollback temporarily in place (removed). Lint 0, typecheck 0. DBs dropped, cluster stopped.
+- State: tests red, ready for builder.
+- Assumptions / open issues:
+  - [Certain] R1 also fails for inventory_levels and stock_movements (not just the 7 in §5): 0200 revokes from anon, authenticated, service_role but not `public`. §4 already covers them.
+  - [Certain] (a)/(c) read the catalogs (relacl/proacl via aclexplode, grantee 0 = PUBLIC) not information_schema, so PUBLIC is seen regardless of the current role. Extension member objects are excluded.
+  - [Likely] Supabase CLI's defaults for postgres are schema-scoped (`in schema public`), so the (f) probes pass after §4 in CI as they do on the stub. If CI shows global defaults, log `Blocked - needs architect`.
+  - [Likely] R2 matches revokes by name + input types; the blanket `on all functions in schema` form does not count (§5 "names the function").
+- Next: builder adds §4 migration and rollback exactly; then `npm run test` and `npm run test:db` green in CI.
