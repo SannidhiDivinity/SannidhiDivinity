@@ -15,7 +15,7 @@
 // Builder contract (playwright.config.ts): add project `exclusive` (Desktop Chrome 1280×800, grep /@local-only/,
 // dependencies ['mobile-360', 'desktop']); mobile-360/desktop grepInvert /@local-only/ merged with E2E_GREP_INVERT.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -317,4 +317,103 @@ describe('hosted and prod filtering (AC-33, zero-growth rules 1–2)', () => {
     expect(prod.specs.length).toBeGreaterThan(0);
     expect(prod.specs.filter((s) => !has(s, '@smoke')).map(where)).toEqual([]);
   }, 60_000);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// 03a step 1(d) — admin catalogue / inventory writes (spec Part C §1 tags, §6 item 4; zero-growth rule 1).
+// Additive; Raja approved this test change, 2026-12-22.
+// Contract (tester-owned helpers, written in plan steps 15, 16 and 19):
+//   e2e/helpers/admin-images.ts   every exported function is a write helper (uploads or upload attempts).
+//   e2e/helpers/admin-catalogue.ts exports `ADMIN_WRITE_HELPERS = [...] as const` naming its write helpers;
+//                                  every exported function whose body seeds, writes or submits must be listed.
+//   `seedAdminScenario` (tests/fixtures/admin-catalogue.ts) is always a write helper.
+// A test that calls any of these, or submits a form (submit-like interaction) in an /admin/catalogue* or
+// /admin/inventory* spec or test, carries @writes. A test that only opens a confirm dialog and cancels it is
+// exempt when it calls `expectNoActionCall(` (spec Part C §1: hosted-safe only if no action call is asserted).
+// ---------------------------------------------------------------------------------------------------------
+describe('03a @writes: admin catalogue and inventory (Part C §6 item 4)', () => {
+  const helperSource = (rel: string): string | null => {
+    const p = join(ROOT, 'e2e', rel);
+    return existsSync(p) ? readFileSync(p, 'utf8') : null;
+  };
+  const exportedFunctions = (src: string): string[] =>
+    [...src.matchAll(/^export\s+(?:async\s+)?function\s+(\w+)|^export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(/gm)].map(
+      (m) => m[1] ?? m[2],
+    );
+  /** Body of one exported function: from its export line to the next top-level export. */
+  const exportBody = (src: string, name: string): string => {
+    const lines = src.split('\n');
+    const start = lines.findIndex((l) => new RegExp(`^export\\s+(?:async\\s+)?(?:function\\s+${name}\\b|const\\s+${name}\\s*=)`).test(l));
+    if (start < 0) return '';
+    const next = lines.findIndex((l, i) => i > start && /^export\s/.test(l));
+    return lines.slice(start, next < 0 ? lines.length : next).join('\n');
+  };
+  const listedWriteHelpers = (src: string): string[] =>
+    [...(/export\s+const\s+ADMIN_WRITE_HELPERS\s*=\s*\[([^\]]*)\]/.exec(src)?.[1] ?? '').matchAll(/['"](\w+)['"]/g)].map((m) => m[1]);
+
+  const ADMIN_SPEC = /^(admin\/(catalogue|inventory)-|a11y\/admin-catalogue-)/;
+  const ADMIN_PATH = /['"`]\/admin\/(catalogue|inventory)\b/;
+  const SUBMIT_PATTERNS: RegExp[] = [
+    /getByRole\(\s*['"]button['"][^;]*?\.(click|dblclick|tap|press)\(/,
+    /\.press\(\s*['"](Enter|NumpadEnter)['"]/,
+    /\.(requestSubmit|submit)\(/,
+    /\.setInputFiles\(/,
+    /['"]next-action['"]/i,
+  ];
+  const STORE_WRITES: RegExp[] = [...WRITE_PATTERNS, /\bseedAdminScenario\(/, /\.query\(/, /\.(upload|uploadToSignedUrl|createSignedUploadUrl)\(/];
+  const NO_ACTION_ASSERTED = /\bexpectNoActionCall\(/;
+
+  const writeHelperNames = (): string[] => {
+    const names = new Set<string>(['seedAdminScenario']);
+    const images = helperSource('helpers/admin-images.ts');
+    if (images) for (const n of exportedFunctions(images)) names.add(n);
+    const cat = helperSource('helpers/admin-catalogue.ts');
+    if (cat) for (const n of listedWriteHelpers(cat)) names.add(n);
+    return [...names];
+  };
+  const helperCall = (): RegExp => new RegExp(`\\b(${writeHelperNames().join('|')})\\(`);
+  const submits = (text: string): boolean => SUBMIT_PATTERNS.some((p) => p.test(text)) && !NO_ACTION_ASSERTED.test(text);
+  const testText = (s: Spec): string => `${slice(s, full.specs)}\n${enclosingHookText(s, full.specs)}`;
+
+  it('Zero-growth 1 every test that calls an admin catalogue/image write helper or seedAdminScenario carries @writes', () => {
+    const call = helperCall();
+    const missing = full.specs.filter((s) => call.test(testText(s)) && !has(s, '@writes'));
+    expect(missing.map(where)).toEqual([]);
+  });
+
+  it('Zero-growth 1 every test that submits an /admin/catalogue* or /admin/inventory* form carries @writes', () => {
+    const missing = full.specs.filter((s) => {
+      const text = testText(s);
+      const admin = ADMIN_SPEC.test(s.file) || ADMIN_PATH.test(text);
+      return admin && submits(text) && !has(s, '@writes');
+    });
+    expect(missing.map(where)).toEqual([]);
+  });
+
+  it('Zero-growth 1 e2e/helpers/admin-catalogue.ts lists every exported helper that seeds, writes or submits', () => {
+    const cat = helperSource('helpers/admin-catalogue.ts');
+    if (!cat) return; // written in plan step 15
+    const listed = new Set(listedWriteHelpers(cat));
+    const unlisted = exportedFunctions(cat).filter((n) => {
+      const body = exportBody(cat, n);
+      return (STORE_WRITES.some((p) => p.test(body)) || SUBMIT_PATTERNS.some((p) => p.test(body))) && !listed.has(n);
+    });
+    expect(unlisted).toEqual([]);
+  });
+
+  it('Zero-growth 1 the 03a guard is not vacuous: it catches helper calls and form submits', () => {
+    expect(helperCall().test('await seedAdminScenario(runId);')).toBe(true);
+    expect(submits("await page.getByRole('button', { name: messages.adminCatalogue.save }).click();")).toBe(true);
+    expect(submits("await page.getByLabel('Quantity').press('Enter');")).toBe(true);
+    expect(submits("await page.locator('input[type=file]').setInputFiles(file);")).toBe(true);
+    expect(submits("headers: { 'Next-Action': id }")).toBe(true);
+    expect(submits("await page.getByRole('button', { name: x }).click();\nawait expectNoActionCall(page);")).toBe(false);
+    expect(submits("await page.goto('/admin/catalogue?q=a');")).toBe(false);
+    expect(ADMIN_SPEC.test('admin/catalogue-readonly.spec.ts')).toBe(true);
+    expect(ADMIN_SPEC.test('a11y/admin-catalogue-forms.spec.ts')).toBe(true);
+    expect(ADMIN_PATH.test("await page.goto('/admin/inventory/variants/x/receive');")).toBe(true);
+    const fake = "export const ADMIN_WRITE_HELPERS = ['saveProduct', 'seed'] as const;\nexport async function saveProduct(page) {}\n";
+    expect(listedWriteHelpers(fake)).toEqual(['saveProduct', 'seed']);
+    expect(exportedFunctions(fake)).toEqual(['saveProduct']);
+  });
 });

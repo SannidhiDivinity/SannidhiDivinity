@@ -18,7 +18,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_temp;
-select plan(49);
+select plan(52);
 
 -- ===== expected matrix (§2), copied literally =====
 create temp table p19_tables (name text primary key, expected text[] not null) on commit drop;
@@ -64,6 +64,10 @@ insert into p19_functions values
   ('reserve_stock(jsonb, text, text)',                                  array['service_role']),
   ('release_stock(jsonb, text, text)',                                  array['service_role']),
   ('stock_ledger_drift()',                                              array['service_role']),
+  -- 03a AC-30 / C11 (Raja approved this test change, 2026-12-22): three admin functions, authenticated only.
+  ('admin_products(text, uuid, boolean, stock_status, integer, integer)', array['authenticated']),
+  ('admin_stock_variants(text, stock_status, integer, integer)',        array['authenticated']),
+  ('reorder_product_images(uuid, uuid[], uuid[])',                      array['authenticated']),
   ('set_updated_at()',                                                  '{}'::text[]),
   ('audit_log_block_mutation()',                                        '{}'::text[]),
   ('handle_new_user()',                                                 '{}'::text[]),
@@ -124,7 +128,7 @@ select is(
   (select pg_temp.sorted(array_agg(entry)) from p19_columns),
   'FIX-GRANTS (b) the only column-level grants are UPDATE(display_name, preferred_locale) on profiles');
 
--- ===== (c) function EXECUTE: exact grantees per function (23) + no unlisted function (1) =====
+-- ===== (c) function EXECUTE: exact grantees per function (26) + no unlisted function (1) =====
 select is(pg_temp.function_grants(f.sig), pg_temp.sorted(f.expected),
           'FIX-GRANTS (c) ' || f.sig || ' executable by exactly ['
             || array_to_string(pg_temp.sorted(f.expected), ', ') || ']')
