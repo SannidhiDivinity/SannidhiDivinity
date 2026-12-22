@@ -6,7 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import { AdminPagination } from '@/components/admin/admin-pagination';
-import { BusyRegion } from '@/components/admin/catalogue/busy-region';
+import { BusyRegion, FilterFormSync } from '@/components/admin/catalogue/busy-region';
 import { CatalogueSubnav } from '@/components/admin/catalogue/catalogue-subnav';
 import { StatusBadge } from '@/components/admin/catalogue/status-badge';
 import { ViewOnlyBanner } from '@/components/admin/catalogue/view-only-banner';
@@ -190,6 +190,7 @@ export default async function AdminCataloguePage(props?: unknown) {
           {l.search}
         </button>
       </form>
+      <FilterFormSync formId="product-filters" values={{ q: state.q ?? '', category: state.category ?? '', status: state.status ?? '', stock: state.stock ?? '' }} />
 
       {list === null ? (
         <EmptyState
@@ -230,7 +231,7 @@ export default async function AdminCataloguePage(props?: unknown) {
           />
         )
       ) : (
-        <BusyRegion label={l.caption} formId="product-filters" resetKey={toProductListHref(state, { page: list.page })} className="flex flex-col gap-4">
+        <BusyRegion label={l.caption} formId="product-filters" className="flex flex-col gap-4">
           <p role="status" className="text-ink-600">
             {l.showing(from, to, list.total)}
           </p>

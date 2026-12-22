@@ -4,6 +4,8 @@
 // Like the 02 storefront listing (listing-busy.tsx), the GET filter form and the pagination links inside the region
 // navigate client-side inside a transition, so the busy state lasts exactly as long as the navigation. Without JS
 // the form (method=get, action) and the links work unchanged.
+// FilterFormSync keeps the (uncontrolled) filter fields equal to the URL state after a client-side navigation
+// (Back/Forward, "Clear filters", pagination), so a typed search term never outlives the list it described.
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useTransition, type ReactNode } from 'react';
 import { messages } from '@/lib/i18n/messages/en';
@@ -13,8 +15,6 @@ type BusyRegionProps = {
   label: string;
   /** id of the GET filter form whose submit starts a change. */
   formId: string;
-  /** The canonical list URL of the rendered rows (kept for callers; the transition now owns the busy state). */
-  resetKey?: string;
   className?: string;
   children: ReactNode;
 };
@@ -75,4 +75,34 @@ export function BusyRegion({ label, formId, className, children }: BusyRegionPro
       <div className={cn('flex flex-col gap-4', busy && 'opacity-60')}>{children}</div>
     </section>
   );
+}
+
+type FilterFormSyncProps = {
+  /** id of the GET filter form to keep in step with the URL. */
+  formId: string;
+  /** The URL state of the rendered list, by field name ('' when the parameter is absent). */
+  values: Record<string, string>;
+};
+
+/**
+ * After a client-side navigation the server re-renders the form with new defaultValues, but a field the user has
+ * typed in keeps its own value. When the URL state changes, set every named field to its URL value, except the one
+ * that has focus (never overwrite what someone is typing). Renders nothing; without JS the server HTML is correct.
+ */
+export function FilterFormSync({ formId, values }: FilterFormSyncProps) {
+  const key = JSON.stringify(values);
+  useEffect(() => {
+    const form = document.getElementById(formId);
+    if (!(form instanceof HTMLFormElement)) return;
+    const next = JSON.parse(key) as Record<string, string>;
+    for (const [name, value] of Object.entries(next)) {
+      const field = form.elements.namedItem(name);
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) continue;
+      if (field === document.activeElement || field.value === value) continue;
+      // A select only takes a value it offers (an unknown id would leave it with no selection).
+      if (field instanceof HTMLSelectElement && ![...field.options].some((o) => o.value === value)) continue;
+      field.value = value;
+    }
+  }, [formId, key]);
+  return null;
 }

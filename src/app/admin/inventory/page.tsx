@@ -5,7 +5,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import { AdminPagination } from '@/components/admin/admin-pagination';
-import { BusyRegion } from '@/components/admin/catalogue/busy-region';
+import { BusyRegion, FilterFormSync } from '@/components/admin/catalogue/busy-region';
 import { StatusBadge } from '@/components/admin/catalogue/status-badge';
 import { stockStatusOf, VariantStockFigures } from '@/components/admin/catalogue/variant-stock-figures';
 import { StockBadge } from '@/components/catalogue/stock-badge';
@@ -146,6 +146,7 @@ export default async function AdminInventoryPage(props?: unknown) {
           {t.search}
         </button>
       </form>
+      <FilterFormSync formId="stock-filters" values={{ q: state.q ?? '', stock: state.stock ?? '' }} />
 
       {list === null ? (
         <EmptyState
@@ -169,7 +170,7 @@ export default async function AdminInventoryPage(props?: unknown) {
           }
         />
       ) : (
-        <BusyRegion label={t.caption} formId="stock-filters" resetKey={toStockListHref(state, { page: list.page })} className="flex flex-col gap-4">
+        <BusyRegion label={t.caption} formId="stock-filters" className="flex flex-col gap-4">
           <p role="status" className="text-ink-600">
             {t.showing(from, to, list.total)}
           </p>
