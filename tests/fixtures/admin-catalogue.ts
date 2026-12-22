@@ -15,3 +15,12 @@ export async function seedAdminScenario(runId: string): Promise<AdminScenario> {
   // 2. Shapes land with plan step 15 (tester). Refuse loudly rather than seed half a scenario.
   throw new Error('seedAdminScenario: scenario shapes are added in 03a plan step 15');
 }
+
+// ---- Expectation literals (03a plan step 10; Part A AC-14, Part B §8). Copied from the spec, never imported
+// from src/ (01 rule). Step 14 puts the same strings in en.ts under adminCatalogue.*.
+export const HISTORY_ACTOR = {
+  /** actor_id null and details.source ≠ 'app' (service_role / database). */
+  system: 'System',
+  /** details.source = 'app' but no profile matches actor_id. */
+  formerStaff: 'Former staff member',
+} as const;
