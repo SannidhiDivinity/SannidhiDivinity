@@ -1,5 +1,5 @@
 # Spec: Stock operations and bulk pricing (03b)
-Intent: ./intent.md · Status: draft (awaiting Raja: §0 D1–D8 and the two approved-test changes) · Date: 2026-12-22
+Intent: ./intent.md · Status: approved (Raja, 2026-12-22: §0 D1–D8 as recommended, including the two approved-test changes) · Date: 2026-12-22
 Holds: architecture lock and schema lock (roadmap: both locks = 03b-stock-ops-pricing).
 Part A technical (architect), Part B UX (designer), Part C test strategy (tester), merged 2026-12-22. All three parts follow the resolutions below and assume D1–D8 are approved as recommended.
 
