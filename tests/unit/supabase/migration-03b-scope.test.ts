@@ -21,7 +21,8 @@
 //          function dropped `if exists`; audit_log_batch_idx dropped; private.audit_catalogue_change restored with
 //          the 03a body exactly; both 03b constraints dropped and the 02 stock_movements_delta_shape restored
 //          verbatim; reason_code dropped; nothing else.
-// FR-8 (lists = ADJUST_REASONS from src/lib/validation/admin-stock.ts) is added at plan step 9, not here.
+// FR-8 (step 9, at the end of this file): the CHECK and adjust_stock lists equal ADJUST_REASONS from
+// src/lib/validation/admin-stock.ts (loaded inside those tests only).
 // Parsing: comments, quoted strings and dollar-quoted bodies are removed before splitting on `;` (as
 // migration-grants.test.ts) for statement rules; raw text is used only where a rule reads literals or bodies.
 import { existsSync, readFileSync } from 'node:fs';
@@ -565,5 +566,45 @@ revoke all on function private.f() from public, anon, authenticated, service_rol
     const s = statements(sql);
     expect(s).toHaveLength(2);
     expect(s.some((x) => STOCK_CORE.test(x))).toBe(false);
+  });
+});
+
+// ----- 03b step 9: FR-8 the SQL lists ARE the app list (ADJUST_REASONS in src/lib/validation/admin-stock.ts) -----
+// Loaded inside the test (not a top-level import) so the step 2–7 rules above stay independent of step 9 code.
+const ADMIN_STOCK_MODULE = '@/lib/validation/admin-stock';
+
+async function appReasonLists(): Promise<{ down: string[]; up: string[]; either: string[] }> {
+  const mod = (await import(/* @vite-ignore */ ADMIN_STOCK_MODULE)) as { ADJUST_REASONS?: Record<string, readonly string[]> };
+  const map = mod.ADJUST_REASONS;
+  expect(map, 'ADJUST_REASONS exported by src/lib/validation/admin-stock.ts').toBeDefined();
+  const entries = Object.entries(map ?? {});
+  const only = (dirs: string[]) =>
+    entries.filter(([, d]) => [...d].sort().join() === [...dirs].sort().join()).map(([code]) => code).sort();
+  return { down: only(['down']), up: only(['up']), either: only(['down', 'up']) };
+}
+
+describe('FR-8 reason codes: one list in the app, mirrored by the SQL (step 9)', () => {
+  it('FR-8 every ADJUST_REASONS code has a known direction set (no code outside the three groups)', async () => {
+    const lists = await appReasonLists();
+    const mod = (await import(/* @vite-ignore */ ADMIN_STOCK_MODULE)) as { ADJUST_REASONS: Record<string, readonly string[]> };
+    expect([...lists.down, ...lists.up, ...lists.either].sort()).toEqual(Object.keys(mod.ADJUST_REASONS).sort());
+  });
+
+  it('FR-8 the stock_movements_adjust_reason CHECK lists equal ADJUST_REASONS', async () => {
+    expect(m2Exists, M2).toBe(true);
+    const app = await appReasonLists();
+    const sql = reasonLists(constraintSource(read(M2), 'stock_movements_adjust_reason') ?? '', 'reason_code', 'on_hand_delta');
+    expect([...sql.down].sort()).toEqual(app.down);
+    expect([...sql.up].sort()).toEqual(app.up);
+    expect([...sql.either].sort()).toEqual(app.either);
+  });
+
+  it("FR-8 adjust_stock's code lists equal ADJUST_REASONS", async () => {
+    expect(m2Exists, M2).toBe(true);
+    const app = await appReasonLists();
+    const sql = reasonLists(functionBody(read(M2), 'public.adjust_stock') ?? '', 'p_reason_code', 'p_delta');
+    expect([...sql.down].sort()).toEqual(app.down);
+    expect([...sql.up].sort()).toEqual(app.up);
+    expect([...sql.either].sort()).toEqual(app.either);
   });
 });
