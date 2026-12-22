@@ -43,11 +43,17 @@ export async function chooseImage(page: Page, file: string, alt?: string): Promi
   if (alt !== undefined) await page.getByLabel('Alt text', { exact: true }).fill(alt);
 }
 
-/** Uploads one product image through the UI and waits for "Image added.". */
+/**
+ * Uploads one product image through the UI and waits until THIS upload has succeeded. "Image added." alone is not
+ * enough: an earlier upload's toast stays up for TOAST_DURATION_MS (6 s), so a second call would return before its
+ * attach finished. The success-only signal is the uploader reset (image-uploader.tsx onSubmit: alt text and file
+ * cleared only after attach succeeds; a failure keeps them), so wait for Alt text to be empty, then for the toast.
+ */
 export async function uploadProductImage(page: Page, file: string, alt: string): Promise<void> {
   await chooseImage(page, file, alt);
   await page.getByRole('button', { name: 'Upload image', exact: true }).click();
-  await expect(page.getByText('Image added.', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel('Alt text', { exact: true })).toHaveValue('', { timeout: 30_000 });
+  await expect(page.getByText('Image added.', { exact: true }).last()).toBeVisible({ timeout: 20_000 });
 }
 
 /** Service-role Storage listing of one folder (names only), e.g. `products/<productId>`. */

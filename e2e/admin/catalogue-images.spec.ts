@@ -104,7 +104,9 @@ test.describe('AC-15 upload (real signed upload)', () => {
     const key = (b: Buffer) => actionFieldValue(b, 'idempotencyKey');
     expect(key(first.body)).toBeTruthy();
     expect(key(second.body)).not.toBe(key(first.body));
-    expect((await imagesOf(p.id)).map((r) => r.alt_text).sort()).toEqual(['E2E first', 'E2E second']);
+    await expect
+      .poll(async () => (await imagesOf(p.id)).map((r) => r.alt_text).sort(), { timeout: 20_000 })
+      .toEqual(['E2E first', 'E2E second']);
   });
 });
 
