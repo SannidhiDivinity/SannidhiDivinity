@@ -47,8 +47,14 @@ type Rule = { mode: 'percent' | 'amount' | 'set'; direction?: 'up' | 'down'; val
 const PLUS_10: Rule = { mode: 'percent', direction: 'up', value: '10' };
 
 let s: StockScenario;
+// The 03a audit triggers log the seed's own inserts (one product_variant.created per bulk variant = 12 rows) and any
+// setup write such as setPriceViaSql. auditCountOf() therefore counts only entries on the run's bulk variants written
+// after the last markAudit(): taken after seeding here, and again after any in-test setup write. audit_log is
+// append-only and the ids are this run's own, so "0 since the mark" proves the action under test wrote no entry.
+let auditMark = 0;
 test.beforeEach(async () => {
   s = await seedStockScenario();
+  await markAudit();
 });
 test.use({ storageState: storageStatePath('store_admin') });
 
@@ -97,9 +103,17 @@ async function batchIdsOf(ids: string[] = bulkIds()): Promise<string[]> {
   );
   return rows.map((r) => r.b);
 }
-async function auditCountOf(ids: string[] = bulkIds()): Promise<number> {
+async function auditTotalOf(ids: string[] = bulkIds()): Promise<number> {
   const rows = await sql<{ n: string }>('select count(*)::text as n from public.audit_log where entity_id = any($1::uuid[])', [ids]);
   return Number(rows[0]?.n ?? 0);
+}
+/** Snapshot the bulk variants' audit count after setup; auditCountOf() then counts only entries written since. */
+async function markAudit(): Promise<void> {
+  auditMark = await auditTotalOf();
+}
+/** Audit entries on the run's bulk variants written since the last markAudit() (setup and seed excluded). */
+async function auditCountOf(): Promise<number> {
+  return (await auditTotalOf()) - auditMark;
 }
 
 async function openConfirm(page: Page, n: number): Promise<Locator> {
@@ -290,6 +304,7 @@ test.describe('step 3 "Preview" (AC-17–AC-20)', () => {
 test.describe('apply (AC-21–AC-24, A11Y-10, A11Y-11, FR-5)', () => {
   test('A11Y-11 / AC-21 two included problem rows: no dialog, BatchProblems names both, its link focuses the row; nothing changes', W, async ({ page }) => {
     await setPriceViaSql(v('BA3').id, 29000, 30000); // +10 % → ₹319 > MRP ₹300
+    await markAudit(); // the setup update above is audited (03a trigger); only what follows must write nothing
     await openPreview(page);
     const before = await prices();
     await applyButtons(page, 12).first().click();
