@@ -72,4 +72,9 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-22 | Delivery area at launch is Chennai only (flowers included); delivery areas are admin-configurable data, not code. Exact pincode list still open for the 05 spec | Raja | 05 |
 | 2026-12-22 | Notifications email only at launch; SMS (needs DLT registration) and WhatsApp later | Raja | 05/06/07 |
 | 2026-12-22 | Wishlist and star ratings out of the first release | Raja | later |
+| 2026-12-22 | Stock adjust via locked definer `adjust_stock` with a fixed reason code (`stock_movements.reason_code`, direction rules in a CHECK) and a stale-count token; never below reserved, refused not clamped | Principle 2; shrinkage reportable | 03b |
+| 2026-12-22 | A new enum value ships in its own migration, before any migration that uses it | Postgres cannot use a new enum value in the transaction that adds it | 03b |
+| 2026-12-22 | Stock history and low-stock lists through definer reads gated on catalogue staff; staff emails shown only on receive/adjust rows | IO cannot read profiles; customer identities must never surface | 03b |
+| 2026-12-22 | Bulk price changes: SA only, ≤ 500 variants per batch, computed and rounded (whole rupees, half up) in Postgres, preview then apply with per-row stale check, all or nothing | Raja Q3/Q4; one source of truth for money maths | 03b |
+| 2026-12-22 | Batch edits mark their audit entries with `details.batch_id` / `batch_rule` via a transaction-local setting; no batches table | Traceable bulk edits without changing the audit table | 03b |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |

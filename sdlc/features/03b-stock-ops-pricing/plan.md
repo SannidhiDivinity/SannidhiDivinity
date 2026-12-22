@@ -1,5 +1,5 @@
 # Plan: Stock operations and bulk pricing (03b)
-Spec: ./spec.md · Intent: ./intent.md · Status: draft · Date: 2026-12-22 · Holds: architecture lock, schema lock (roadmap 2026-12-22)
+Spec: ./spec.md · Intent: ./intent.md · Status: approved (Raja, 2026-12-22 18:19 UTC, decision card cmsg_01NtNaPTFi59NvidjVHM2Lc79hvAvBihLe65vssWJJcM6d: plan + D8 two approved-test edits + five §8 architecture rows) · Date: 2026-12-22 · Holds: architecture lock, schema lock (roadmap 2026-12-22)
 
 Spec approved by Raja 2026-12-22: §0 D1–D8 as recommended, including D8 (the two approved-test changes, spec "Existing approved tests that change"). The decision card read "all six recommended choices", which does not name D8 or the spec §8 architecture rows, so **Raja's plan-gate approval must name both explicitly** (D8: the 11 and 19 edits; §8: the five decision-log rows). Step 1 carries that approval into the session log before any test edit. The "Conflicts resolved" table (C1–C24, G1–G11) overrides Parts A–C wherever they differ.
 Architecture: spec §8 rows land in architecture.md (decision log) by the architect only, after the plan gate and before step 2; 03b holds the architecture lock. No builder step edits architecture.md or roadmap.md.
@@ -224,3 +224,9 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Likely] FR-2 "≤ 3 round-trips per page" is only checked per service in `ssvc`/`psvc`, not per page loader; a loader-level count in `stock-ops-pages-require-role.test.ts` (steps 18–22) would close it. Not added; planner to decide.
   - [Uncertain] Step 22 carries three new e2e files plus appends; if it overruns, splitting it (preview vs apply/refusals) is a step-order change for the planner.
 - Next: Raja — plan gate naming D8 and the §8 rows; architect — §8 rows in architecture.md; tester — step 1 (cite approval), then step 2 tests (gated 11 edit, scope file-1 rules).
+
+#### orchestrator · plan gate · 2026-12-22
+- Raja chose "Approve all three" on the card "Approve the 03b plan, the two test edits and five architecture rules?" (cmsg_01NtNaPTFi59NvidjVHM2Lc79hvAvBihLe65vssWJJcM6d, 18:19 UTC). This names D8 (11_inventory_guards gains 'adjust'; 19_api_grants 5 rows, plan 52→57) and the five spec §8 rows.
+- Tester open items 3 and 4 decided by orchestrator: low-stock empty/no-result states get a unit test of the empty-state component instead of e2e axe cases; FR-2 stays checked per service.
+- Produced: architecture.md §8 rows added (03b holds the architecture lock).
+- Next: tester — step 1 gate log, then step 2 tests.
