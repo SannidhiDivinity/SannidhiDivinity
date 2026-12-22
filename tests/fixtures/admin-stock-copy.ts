@@ -330,3 +330,73 @@ export function istWhen(iso: string): string {
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${h12}:${mm} ${h24 < 12 ? 'am' : 'pm'}`;
 }
+
+// ---- 03b steps 21–22 (spec Part B §8, §10; A11Y-9–A11Y-12; AC text first). Literal copies of the Part B sentences;
+// the "rule in words" line is pinned only for Part B's own example (other wordings are the builder's, checked loosely).
+
+/** Part B §8.2 / "Preview-time states" validation copy (keyed by field, per mode). */
+export const BULK_ERRORS = {
+  chooseType: 'Choose a change type.',
+  chooseDirection: 'Choose increase or decrease.',
+  percentUp: 'Enter a percentage from 0.1 to 100.',
+  percentDown: 'Enter a percentage from 0.1 to 90.',
+  wholeRupees: 'Enter whole rupees, like 50.',
+  setPrice: 'Enter a price in whole rupees from ₹1 to ₹10,00,000.',
+  /** The 03a generic field line; never shown for a rule field (builder open item, steps 9–14 log). */
+  generic: 'This value is not valid.',
+} as const;
+
+/** Part B §8 sentences with values. */
+export const BULK_TEXT = {
+  stepOf: (n: number) => `Step ${n} of 3`,
+  matches: (n: number) => `${n} ${n === 1 ? 'variant matches' : 'variants match'}.`,
+  including: (names: readonly string[]) => `Including: ${names.join(', ')}`,
+  overLimit: (n: number) =>
+    `This selection has ${n} variants. A price update can include at most 500. Narrow the search or choose a category.`,
+  noMatch: 'No variants match the search. Change step 1 first.',
+  previewFailed: "We couldn't build the preview. Please try again.",
+  errorSummary: (n: number) => `Fix ${n} problems to preview`,
+  /** Part B §8.3 example, verbatim: percent, increase, 10, MRP not ticked. */
+  ruleWordsExample: 'Increase price by 10%, rounded to whole rupees. MRP unchanged.',
+  counts: (change: number, same: number, problems: number) =>
+    `${change} ${change === 1 ? 'variant' : 'variants'} will change · ${same} already at that price (no change) · ${problems} ${problems === 1 ? 'problem' : 'problems'}`,
+  caption: (n: number) => `Price changes, ${n} variants`,
+  includeName: (sku: string) => `Include ${sku}`,
+  apply: (n: number) => `Apply new prices to ${n} ${n === 1 ? 'variant' : 'variants'}`,
+  problemsTitle: (n: number) => `${n} ${n === 1 ? "variant can't" : "variants can't"} take this change`,
+  fixBeforeApply: (n: number) => `Fix ${n} ${n === 1 ? 'problem' : 'problems'} before applying.`,
+  problem: (reason: string) => `Problem: ${reason}`,
+  rowError: {
+    PRICE_NOT_POSITIVE: (sku: string) => `${sku}: new price would be ₹0 or less`,
+    PRICE_TOO_HIGH: (sku: string) => `${sku}: new price would be above ₹10,00,000`,
+    MRP_TOO_HIGH: (sku: string) => `${sku}: new MRP would be above ₹10,00,000`,
+    PRICE_ABOVE_MRP: (sku: string, price: string, mrp: string) => `${sku}: new price ${price} is above its MRP ${mrp}`,
+  },
+  /** "Show" filter announcement (Part B §8.3 example "Showing 2 rows: problems only"). */
+  showing: (n: number, option: string) => `Showing ${n} ${n === 1 ? 'row' : 'rows'}: ${option.toLowerCase()}`,
+  showOptions: ['All rows', 'Problems only', 'Will change', 'No change', 'Not included'] as const,
+  show: 'Show',
+  confirmTitle: (n: number) => `Change prices for ${n} ${n === 1 ? 'variant' : 'variants'}?`,
+  together: (n: number) => `All ${n} change together, or none do.`,
+  customers: 'Customers see the new prices within a minute. Past orders keep their prices.',
+  inactive: (k: number) => `${k} of them are inactive, so customers won't see those yet.`,
+  goBack: 'Go back',
+  successText: (n: number) => `${n} variant ${n === 1 ? 'price' : 'prices'} changed in one update.`,
+  reference: 'Reference',
+  invalidText: (n: number) => `${n} ${n === 1 ? 'variant' : 'variants'} would break the price rules:`,
+  pricesChangedText: (skus: readonly string[]) => `${skus.join(', ')} were changed by someone else after you previewed. No prices were changed.`,
+  andMore: (n: number) => `and ${n} more`,
+  tooMany: 'A price update can include at most 500 variants. Narrow the selection or untick some variants.',
+  unconfirmed: "We couldn't confirm the price update. Try again. It won't be applied twice.",
+  serverError: 'Something went wrong and no prices were changed. Please try again.',
+  forbidden: "You don't have permission to change prices.",
+  sessionEnded: 'Your session has ended. Sign in again in a new tab, then try again.',
+  /** Builder copy (en.ts adminCatalogue.bulkPrice.errors, steps 9–14): an apply refused on a rule field / the rows. */
+  invalidRule: 'Check the change and preview again.',
+  selectionChanged: 'The selection is not valid any more. Preview again before applying.',
+  tryAgain: 'Try again',
+  /** id of the rule form's "Preview changes" submit button (focus target of Apply on a stale preview). */
+  previewButtonId: 'preview-changes',
+  /** id of each row's include checkbox (BatchProblems links point here). */
+  includeId: (variantId: string) => `include-${variantId}`,
+} as const;
