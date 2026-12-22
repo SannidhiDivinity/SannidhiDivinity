@@ -234,9 +234,19 @@ test.describe('AC-38 reorder (one atomic call per move)', () => {
     await page.getByRole('button', { name: c.images.down(1) }).click();
     await expect.poll(() => activeOrder(p.id)).toEqual([ids[1], ids[0], ...ids.slice(2)]);
     await expect(page.getByText(c.images.moved(1, 2))).toBeAttached();
-    await page.getByRole('button', { name: c.images.up(3) }).click();
+    // Sync on the UI, not only the DB: the DB commits before the client applies the action result, and while the
+    // move is pending the list still shows the old order (buttons disabled). Clicking then can hit the keyed <li>
+    // that React later reorders in place, so wait until the list shows the new order and the button is enabled.
+    const list = page.getByRole('list', { name: c.images.listLabel });
+    const upThree = page.getByRole('button', { name: c.images.up(3), exact: true });
+    await expect(upThree).toBeEnabled();
+    await upThree.click();
     await expect.poll(() => activeOrder(p.id)).toEqual([ids[1], ids[2], ids[0], ...ids.slice(3)]);
-    await page.getByRole('button', { name: c.images.makeMain(3) }).click();
+    await expect(page.getByText(c.images.moved(3, 2))).toBeAttached();
+    await expect(list.getByRole('listitem').nth(2).getByRole('img', { name: s.images.eight[0].altText, exact: true })).toBeVisible();
+    const makeMainThree = page.getByRole('button', { name: c.images.makeMain(3), exact: true });
+    await expect(makeMainThree).toBeEnabled();
+    await makeMainThree.click();
     await expect.poll(() => activeOrder(p.id)).toEqual([ids[0], ids[1], ids[2], ...ids.slice(3)]);
     const orders = (await imagesOf(p.id)).filter((r) => r.is_active).map((r) => r.sort_order);
     expect(orders).toEqual([10, 20, 30, 40, 50, 60, 70, 80]);
