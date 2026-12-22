@@ -46,6 +46,10 @@ jobs:
               - 'src/server/services/catalogue*'
               - 'src/app/(store)/**'
               - 'src/app/api/v1/catalogue/**'
+              - 'src/app/admin/catalogue/**'
+              - 'src/app/admin/inventory/**'
+              - 'src/server/services/admin-*'
+              - 'src/server/services/stock*'
       - name: List changed files
         env:
           CODE: ${{ steps.filter.outputs.code }}
@@ -175,8 +179,9 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
-      - name: Start local Supabase (auth, rest, kong, mail)
-        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime,storage-api
+      # 03a [D4]: storage-api runs here so upload e2e uses real local Storage; imgproxy stays off.
+      - name: Start local Supabase (auth, rest, kong, mail, storage)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime
       - name: Export local stack env (local demo keys, not secrets)
         run: |
           supabase status -o env > /tmp/supabase.env
