@@ -89,61 +89,66 @@ Red-first protocol (tester, every step; added in tester plan annotations 2026-12
 | perf-filter has no `src/app/admin/page.tsx` / `src/components/admin/**` entry; later dashboard-only PRs would skip the gate | Not changed here (would touch the approved `workflows.test.ts` assertions); raise at the next checkpoint |
 
 ## Proof of done — AC → test map
-U `npm run test` · DB `npm run test:db` (pgTAP + DBM) · E `npm run test:e2e` · P `npm run test:perf` (CI `perf`) · S `@smoke`. Hosted = runs in dev/staging regression (E without `@writes|@local-mail|@local-only`); DB, DBM, P, U never hosted. Short names: pgTAP `NN` = `supabase/tests/NN_*.test.sql`; `val` = `tests/unit/validation/admin-stock.test.ts`; `errs` = `tests/unit/server/errors-stock-ops.test.ts`; `ssvc` = `tests/unit/server/stock-ops-service.test.ts`; `psvc` = `tests/unit/server/admin-pricing-service.test.ts`; `acts` = `tests/unit/admin/stock-ops-actions.test.ts`; `pages` = `tests/unit/admin/stock-ops-pages-require-role.test.ts`; `scope` = `tests/unit/supabase/migration-03b-scope.test.ts`; E specs under `e2e/admin/` unless shown; a11y specs `e2e/a11y/admin-catalogue-stock-*.spec.ts`. Full rows: spec Part C §2.
+U `npm run test` · DB `npm run test:db` (pgTAP + DBM) · E `npm run test:e2e` · P `npm run test:perf` (CI `perf`) · S `@smoke`. Hosted = runs in dev/staging regression (E without `@writes|@local-mail|@local-only`); DB, DBM, P, U never hosted. Short names: pgTAP `NN` = `supabase/tests/NN_*.test.sql`; `val` = `tests/unit/validation/admin-stock.test.ts`; `errs` = `tests/unit/server/errors-stock-ops.test.ts`; `ssvc` = `tests/unit/server/stock-ops-service.test.ts`; `psvc` = `tests/unit/server/admin-pricing-service.test.ts`; `acts` = `tests/unit/admin/stock-ops-actions.test.ts`; `pages` = `tests/unit/admin/stock-ops-pages-require-role.test.ts`; `scope` = `tests/unit/supabase/migration-03b-scope.test.ts`; E specs under `e2e/admin/` unless shown; a11y specs `e2e/a11y/admin-catalogue-stock-*.spec.ts`. Full rows: spec Part C §2. Coverage check (tester, steps 24–25, 2026-12-22): every AC-1–AC-38 and A11Y-1–A11Y-20 row below names files that exist on the branch; DBM = `tests/db/**` (part of `npm run test:db`); only AC-38 has no automated test (manual by design).
 | ID | Step(s) | Test file(s) | Cmd | Hosted |
 |---|---|---|---|---|
-| AC-1 | 4, 12, 19 | 30 · ssvc · inventory-adjust | DB · U · E | no |
-| AC-2 | 3, 4, 9, 10, 19 | 29 · 30 · val · errs · inventory-adjust (no-JS) | DB · U · E | no |
-| AC-3 | 3, 4, 8, 10, 19 | 29 · 30 · errs · inventory-adjust · `tests/db/stock-adjust-race.test.ts` | DB · U · E | no |
-| AC-4 | 4, 8, 12, 19 | 30 · ssvc · inventory-adjust · stock-adjust-race (c) | DB · U · E | no |
+| AC-1 | 4, 12, 19 | 30 · ssvc · `AdjustForm.test.tsx` · inventory-adjust | DB · U · E | no |
+| AC-2 | 3, 4, 9, 10, 19 | 29 · 30 · val · errs · scope (FR-8 lists) · `AdjustForm.test.tsx` (option filtering) · inventory-adjust (no-JS) | DB · U · E | no |
+| AC-3 | 3, 4, 8, 10, 19 | 29 · 30 · errs · `AdjustForm.test.tsx` (client check) · inventory-adjust · `tests/db/stock-adjust-race.test.ts` | DB · DBM · U · E | no |
+| AC-4 | 4, 8, 12, 19 | 30 · ssvc · inventory-adjust · stock-adjust-race (c) | DB · DBM · U · E | no |
 | AC-5 | 4, 9, 10, 19 | 30 · val · errs · inventory-adjust | DB · U · E | no |
 | AC-6 | 4, 9, 10, 14, 19 | 30 · val · errs · acts (blank → NaN refused; non-UUID 1–255 key accepted, C21) · inventory-adjust | DB · U · E | no |
-| AC-7 | 4, 8, 19 | 30 · stock-adjust-race · every `@writes` stock spec `drift()` | DB · E | no |
-| AC-8 | 5, 12, 20 | 31 · ssvc · inventory-history | DB · U · E | `SAM-TUR-100G` read yes |
+| AC-7 | 4, 8, 19 | 30 · stock-adjust-race · `drift()` in every `@writes` stock spec (inventory-adjust, admin-catalogue-stock-{axe,focus,keyboard}) | DB · DBM · E | no |
+| AC-8 | 5, 12, 20 | 31 · ssvc · `MovementList.test.tsx` · inventory-history | DB · U · E | `SAM-TUR-100G` read yes |
 | AC-9 | 5, 12, 20 | 31 · ssvc · `MovementList.test.tsx` · inventory-history | DB · U · E | yes (no `@` on reserve row) |
-| AC-10 | 5, 9, 12, 20 | 31 · `tests/unit/catalogue/{stock-history-params,ist-day-bounds}.test.ts` · inventory-history | DB · U · E | no |
-| AC-11 | 5, 7, 17 | 31 (incl. early FO/customer 0 rows) · 36 · 13 unchanged · inventory-stock-access | DB · E | access yes |
-| AC-12 | 5, 9, 12, 18 | 32 · `low-stock-params.test.ts` · ssvc · inventory-low-stock | DB · U · E | fixture rows yes |
+| AC-10 | 5, 9, 12, 20 | 31 · `tests/unit/catalogue/{stock-history-params,ist-day-bounds}.test.ts` · ssvc · inventory-history | DB · U · E | `?type=` read yes |
+| AC-11 | 5, 7, 17 | 31 (incl. early FO/customer 0 rows) · 36 · 13 unchanged · pages · inventory-stock-access | DB · U · E | access yes |
+| AC-12 | 5, 9, 12, 18 | 32 · `low-stock-params.test.ts` · ssvc · `LowStockEmpty.test.tsx` (empty / no-result states) · inventory-low-stock | DB · U · E | fixture rows yes |
 | AC-13 | 5, 18 | 32 · inventory-low-stock (`@local-only`) | DB · E | no |
-| AC-14 | 12, 18 | ssvc (`lowStockCounts`) · pages (`/admin` cases appended at step 18) · `LowStockCard.test.tsx` · inventory-low-stock · 01 admin-shell, pages-require-role unchanged | U · E | card yes |
+| AC-14 | 12, 18 | ssvc (`lowStockCounts`) · pages (`/admin` cases) · `LowStockCard.test.tsx` · `InventorySubnav.test.tsx` · inventory-low-stock · 01 admin-shell, pages-require-role unchanged | U · E | card yes |
 | AC-15 | 18 | inventory-low-stock | E | no |
 | AC-16 | 11, 15, 17, 21 | `session-page-action.test.ts` · pages · `CatalogueSubnav-prices.test.tsx` · catalogue-bulk-prices-readonly | U · E | yes |
-| AC-17 | 6, 9, 13, 21, 22 | 33 · `bulk-price-params.test.ts` · psvc · catalogue-bulk-prices | DB · U · E | no |
-| AC-18 | 6, 9, 13, 22 | 33 · val (`toDbRule` + negative control) · psvc · catalogue-bulk-prices | DB · U · E | no |
+| AC-17 | 6, 9, 13, 21, 22 | 33 · `bulk-price-params.test.ts` · psvc · `tests/unit/admin/bulk-prices-page.test.tsx` · catalogue-bulk-prices · catalogue-bulk-prices-readonly (filters, no rule) | DB · U · E | selection only yes |
+| AC-18 | 6, 9, 13, 22 | 33 · val (`toDbRule` + negative control) · psvc · `PriceRuleForm.test.tsx` · catalogue-bulk-prices | DB · U · E | no |
 | AC-19 | 6, 7, 9, 14, 21, 22 | 33 · 34 · val · acts (`applyToMrp` only `'1'` → true, P2) · `PriceRuleForm.test.tsx` · catalogue-bulk-prices | DB · U · E | no |
-| AC-20 | 6, 22 | 33 · `BatchProblems.test.tsx` · `PricePreview.test.tsx` | DB · U | no |
-| AC-21 | 7, 22 | 34 · catalogue-bulk-prices | DB · E | no |
-| AC-22 | 7, 9, 10, 22 | 34 · val · errs · catalogue-bulk-prices-conflict | DB · U · E | no |
-| AC-23 | 7, 22, 23 | 35 · catalogue-bulk-prices (DB side via `batchAudit` at 22; History batch line at 23) · `product-history-batch.test.ts` · `AuditList-batch.test.tsx` | DB · U · E | no |
-| AC-24 | 7, 8, 13, 22 | 34 · `tests/db/bulk-price-race.test.ts` · psvc · catalogue-bulk-prices | DB · U · E | no |
-| AC-25 | 8, 22 | bulk-price-race · catalogue-bulk-prices-conflict · 03a catalogue-conflict unchanged | DB · E | no |
+| AC-20 | 6, 22 | 33 · `BatchProblems.test.tsx` · `PricePreview.test.tsx` · catalogue-bulk-prices (A11Y-11 part) | DB · U · E | no |
+| AC-21 | 7, 22 | 34 · `PricePreview.test.tsx` · catalogue-bulk-prices | DB · U · E | no |
+| AC-22 | 7, 9, 10, 22 | 34 · val · errs · `PricePreview.test.tsx` (CONFLICT copy) · catalogue-bulk-prices-conflict | DB · U · E | no |
+| AC-23 | 7, 22, 23 | 35 · catalogue-bulk-prices (`batchAudit` at 22; History batch line at 23) · `product-history-batch.test.ts` · `AuditList-batch.test.tsx` · `tests/perf/stock-ops-speed.test.ts` (500 entries, one `batch_id`) | DB · U · E · P | no |
+| AC-24 | 7, 8, 13, 22 | 34 · `tests/db/bulk-price-race.test.ts` · psvc · `PricePreview.test.tsx` (key kept) · catalogue-bulk-prices | DB · DBM · U · E | no |
+| AC-25 | 8, 22 | bulk-price-race · catalogue-bulk-prices-conflict · 03a catalogue-conflict unchanged | DBM · E | no |
 | AC-26 | 22 | catalogue-bulk-prices-visibility (`@local-only`) | E | no |
 | AC-27 | 11, 17 | pages · inventory-stock-access · `e2e/smoke/admin-stock-gate.spec.ts` | U · E · S | access yes; gate S + prod |
 | AC-28 | 11, 14, 22 | acts · `action-roles.test.ts` unchanged · inventory-stock-forbidden-writes | U · E | no |
-| AC-29 | 4, 5, 6, 7 | early role gates in 30 / 31 / 32 / 33 / 34 · 36 (full matrix, step 7) | DB | no |
-| AC-30 | 1, 4–7 | 19 (gated, rows per step, plan 57 at step 7) · scope (per function at 4–6, whole file at 7) · migration-grants · `database-types-03b.test.ts` | DB · U | no |
+| AC-29 | 4, 5, 6, 7 | early role gates in 30 / 31 / 32 / 33 / 34 · 36 (full matrix) | DB | no |
+| AC-30 | 1, 4–7 | 19 (gated, plan 57) · scope (per function, whole file) · migration-grants · `database-types-03b.test.ts` | DB · U | no |
 | AC-31 | 7, 22 | all 02 tests unchanged · scope · 13 · catalogue-bulk-prices-visibility | DB · U · E | 02 storefront specs yes |
 | AC-32 | 1, 2, 3, 7 | 11 (gated) · 12, 25, 26 unchanged · 29 · scope | DB · U | no |
-| AC-33 | 7, 15, 23 | scope (trigger body) · every 01/02/03a test unchanged | U · DB · E | 03a read-only specs yes |
-| AC-34 | 17, 18, 20, 21 | catalogue-bulk-prices-readonly · hosted-safe describes · `e2e/global-teardown.ts` growth guard | E | yes (is the guard) |
-| AC-35 | 24 | `tests/perf/stock-ops-speed.test.ts` | P | no |
-| AC-36 | 8 | `tests/db/stock-adjust-race.test.ts` | DB | no |
-| AC-37 | 16, 17, 18, 25 | A11Y rows below · inventory-readonly / -receive link counts unchanged | E | split |
-| AC-38 | 26 | manual R1 checklist on dev (A11Y-3/-4 are proxies) | manual | dev, by Raja |
-| A11Y-1, A11Y-2, A11Y-14, A11Y-17 | 16, 25 | admin-catalogue-stock-{axe,layout,landmarks} · `VariantStockNav`/`InventorySubnav` tests (nav labels) | U · E | read-only states yes |
-| A11Y-18 | 16, 25 | `messages-stock-ops.test.ts` · admin-catalogue-stock-layout (seeded Tamil) | U · E | no |
-| A11Y-3 | 25 | admin-catalogue-stock-keyboard | E | no |
-| A11Y-4 | 25 | admin-catalogue-prices-keyboard | E | no |
-| A11Y-5, A11Y-6 | 16, 25 | `RadioGroup.test.tsx` · admin-catalogue-stock-forms | U · E | no |
-| A11Y-7 | 19 | inventory-adjust | E | no |
-| A11Y-8, A11Y-9 | 25 | admin-catalogue-stock-focus | E | no |
+| AC-33 | 7, 15, 23 | scope (trigger body) · `SubNav.test.tsx` / `ResultBox.test.tsx` / `VariantSummary.test.tsx` (03a markup kept) · `stock-touchups-pages.test.tsx` · every 01/02/03a test unchanged | U · DB · E | 03a read-only specs yes |
+| AC-34 | 17, 18, 20, 21, 25 | catalogue-bulk-prices-readonly · hosted-safe describes (inventory-history, inventory-low-stock, inventory-stock-access, admin-catalogue-stock-{axe,layout,landmarks,motion}) · `e2e/global-teardown.ts` growth guard · `smoke-tags.test.ts` | E · U | yes (is the guard) |
+| AC-35 | 24 | `tests/perf/stock-ops-speed.test.ts` (+ `tests/fixtures/perf-admin.ts`) | P | no |
+| AC-36 | 8 | `tests/db/stock-adjust-race.test.ts` + controls `tests/fixtures/db/adjust-stock-no-{lock,advisory}.sql` | DBM | no |
+| AC-37 | 16, 17, 18, 23, 25 | A11Y rows below · inventory-low-stock (row links never `/^Receive stock for /`) · `VariantStockNav.test.tsx` · inventory-readonly / -receive link counts unchanged | U · E | split |
+| AC-38 | 26 | **no automated test** (manual R1 checklist on dev, by Raja; A11Y-3 / A11Y-4 keyboard journeys are the automated proxies) | manual | dev, by Raja |
+| A11Y-1 | 25 | `e2e/a11y/admin-catalogue-stock-axe.spec.ts` (read-only hosted-safe + write states `@writes`) · low-stock empty / no-result: `LowStockEmpty.test.tsx` (plan-gate decision) | E · U | read-only states yes |
+| A11Y-2 | 25 | `e2e/a11y/admin-catalogue-stock-layout.spec.ts` (fixture pages hosted-safe; 500-row preview, 200-char note / 40-char SKU `@writes`) | E | read-only part yes |
+| A11Y-3 | 25 | `e2e/a11y/admin-catalogue-stock-keyboard.spec.ts` | E | no |
+| A11Y-4 | 25 | `e2e/a11y/admin-catalogue-prices-keyboard.spec.ts` | E | no |
+| A11Y-5 | 16, 25 | `RadioGroup.test.tsx` · `PriceRuleForm.test.tsx` · `e2e/a11y/admin-catalogue-stock-forms.spec.ts` | U · E | no |
+| A11Y-6 | 16, 19, 25 | `AdjustForm.test.tsx` · `e2e/a11y/admin-catalogue-stock-forms.spec.ts` | U · E | no |
+| A11Y-7 | 19 | inventory-adjust · `AdjustForm.test.tsx` | E · U | no |
+| A11Y-8 | 25 | `e2e/a11y/admin-catalogue-stock-focus.spec.ts` · inventory-adjust / catalogue-bulk-prices (focus asserts) | E | no |
+| A11Y-9 | 25 | `e2e/a11y/admin-catalogue-stock-focus.spec.ts` · admin-catalogue-stock-motion (focus kept while loading) | E | no |
 | A11Y-10 | 19, 22 | inventory-adjust · catalogue-bulk-prices | E | no |
 | A11Y-11 | 22 | catalogue-bulk-prices · `BatchProblems.test.tsx` | E · U | no |
-| A11Y-12 | 22 | catalogue-bulk-prices-conflict | E | no |
-| A11Y-13 | 17, 18, 21, 22 | catalogue-bulk-prices-readonly · inventory-stock-access · inventory-stock-forbidden-writes | E | read-only yes |
-| A11Y-15 | 16, 18, 22, 25 | `SignedQuantity`, `BeforeAfter`, `LowStockCard`, `PricePreview` tests · axe · motion (forced colors) | U · E | as A11Y-1 |
-| A11Y-16 | 25 | admin-catalogue-stock-{motion,focus} | E | reduced-motion CSS yes; busy texts and live regions no |
-| A11Y-19 | 20 | inventory-history | E | no |
+| A11Y-12 | 22 | catalogue-bulk-prices-conflict · `PricePreview.test.tsx` | E · U | no |
+| A11Y-13 | 17, 18, 21, 22 | catalogue-bulk-prices-readonly · inventory-stock-access · inventory-low-stock (IO / FO) · inventory-stock-forbidden-writes · admin-catalogue-stock-axe (IO 403) | E | read-only yes |
+| A11Y-14 | 25 | `e2e/a11y/admin-catalogue-stock-layout.spec.ts` (fixture pages hosted-safe; preview / dialog targets `@writes`) | E | yes (fixture pages) |
+| A11Y-15 | 16, 18, 22, 25 | `SignedQuantity`, `BeforeAfter`, `LowStockCard`, `PricePreview` unit tests · admin-catalogue-stock-axe (colour contrast) · admin-catalogue-stock-motion (forced colors: low-stock + history hosted-safe; preview results + adjust warnings `@writes`) | U · E | partly |
+| A11Y-16 | 25 | admin-catalogue-stock-motion (reduced motion hosted-safe; busy texts `@writes`) · admin-catalogue-stock-focus (live-region counts, debounce) | E | reduced-motion CSS yes |
+| A11Y-17 | 16, 17, 25 | `e2e/a11y/admin-catalogue-stock-landmarks.spec.ts` · inventory-stock-access (titles) · `VariantStockNav` / `InventorySubnav` / `SubNav` unit tests | U · E | yes |
+| A11Y-18 | 16, 25 | `messages-stock-ops.test.ts` · `VariantSummary.test.tsx` · inventory-low-stock (`lang="ta"`) · admin-catalogue-stock-layout (`@writes`) | U · E | no |
+| A11Y-19 | 20 | inventory-history · `MovementList.test.tsx` | E · U | no |
 | A11Y-20 | 18 | inventory-low-stock (`@local-only`) | E | no |
 | FR-1 | 14 | `tests/unit/security/stock-ops-no-service-role.test.ts` · `stock-ops-no-delete.test.ts` | U | n/a |
 | FR-6 | 4, 7, 19, 22 | 30 (stale) · 34 (`PRICES_CHANGED`) · inventory-adjust · catalogue-bulk-prices-conflict | DB · E | no |
@@ -518,3 +523,36 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Likely] Visible "Adjust" / "History" text vs Part B §9 "Adjust stock" / "Stock history" (above); tests pin only names and hrefs.
   - [Uncertain] e2e 360 px layout case (Edit above, Receive full width, Adjust + History ≥ 156 × 48 on one line) unrun here; the SA Edit/toggle wrapper keeps the 03a `sm:flex-row` behaviour between 640 and 1023 px.
 - Next: orchestrator — CI run for step 23 e2e; then step 24.
+
+#### tester · steps 24–25 tests · 2026-12-22
+- Read: CLAUDE.md, architecture.md (Release & regression policy, catalogue speed gate row, zero growth), roadmap.md (03b holds both locks), spec.md (AC-34, AC-35, AC-37, AC-38; Part A §4 sections 2–7 SQL; Part B §0–§8, §10, §12 A11Y-1–A11Y-20; Part C §1, §2.1 AC-35 row, §2.2, §3, §4), this plan (P7, red-first protocol, steps 24–25, AC map, builder entries "steps 19–20", "steps 21–22", "step 23"); perf harness `vitest.perf.config.ts`, `tests/fixtures/perf.ts`, 03a `tests/perf/admin-speed.test.ts`, ci.yml `perf` job + `perf-filter`, `supabase/perf/volume-seed.sql`; e2e `e2e/helpers/{admin-a11y,admin-catalogue,catalogue}.ts`, 03a `e2e/a11y/admin-catalogue-*.spec.ts`, the 03b e2e specs, `tests/unit/ci/smoke-tags.test.ts`; code (read only) low-stock page, history page, adjust form, price preview / rule form / workspace, stock badge, signed quantity, confirm dialog, admin pagination.
+- Produced (test paths only, nothing committed; contracts in each file header):
+  - Step 24: `tests/perf/stock-ops-speed.test.ts` (16 cases, `@writes`, host-guarded, evidence `test-results/perf/stock-ops-perf.json`): seed per run on the perf stack only — two INACTIVE categories `perf3b-<run>-…`: HIST with exactly 5 000 movements (4 750 receipts via `private.receive_stock_core` as postgres + 250 `count_correction` adjusts via `adjust_stock` as the perf SA), ADJ (on hand 100), and 250 products × 2 = exactly 500 bulk variants; cases: seed check (5 000 / 250 / 500, drift 0), "every case does real work" (history 25 rows + totals 5 000 / 250, low stock rows ×3 incl. limit 1 and out only, preview 500 rows, no error row, all changed), `adjust_stock` ≤ 50 ms (±1, fresh key, 55 ledger rows written), `admin_stock_history` ×3 ≤ 150 ms, `admin_low_stock` ×3 ≤ 150 ms, `bulk_price_preview` 500 ≤ 500 ms, pages-show-data (card, low-stock first SKU, history "Showing 1–25 of 5000 changes", all 500 `id="include-{id}"` in the prices HTML), TTFB `/admin`, `/admin/inventory/low-stock`, the HIST history page ≤ 500 ms, prices + 500-row preview ≤ 1 500 ms, then `bulk_price_apply` 5 runs ±10 % with MRP each ≤ 2 000 ms wall clock incl. commit, 500 rows changed, not replayed, exactly 500 audit rows under the batch id and 0 other audit rows. New fixture `tests/fixtures/perf-admin.ts` (sign-up / connect-as / explain helpers; the 03a `admin-speed.test.ts` keeps its own copy, unchanged).
+  - Step 25: `e2e/helpers/admin-stock-a11y.ts` (GET-only: `stockScreens` hosted screen list on SAM-TUR-100G, `turVariantId`, `expectNavFits`, `tamilValuesTagged`, `startAnnouncementLog` (MutationObserver over polite regions), `installPointerSpy`, `stockTargets` / `expectStockTargets`); `e2e/a11y/admin-catalogue-stock-axe.spec.ts` (A11Y-1: 11 hosted screens × SA/IO (prices SA only) + IO 403; `@writes`: adjust errors, dialog, client + server below-reserved, stale, success, unconfirmed, replayed, seeded history pages / filter / long note, bulk over-500, rule errors, preview with problems, BatchProblems, confirm dialog, stale banner, apply refused, success), `…-stock-layout.spec.ts` (A11Y-2, A11Y-14, A11Y-18), `…-stock-landmarks.spec.ts` (A11Y-17), `…-stock-motion.spec.ts` (A11Y-16 motion + busy texts, A11Y-15 forced colors), `…-stock-forms.spec.ts` (A11Y-5, A11Y-6; `@writes`), `…-stock-focus.spec.ts` (A11Y-8, A11Y-9, A11Y-16 live regions; `@writes`), `…-stock-keyboard.spec.ts` (A11Y-3 + keyboard history / low-stock filters; `@writes`), `e2e/a11y/admin-catalogue-prices-keyboard.spec.ts` (A11Y-4; `@writes`).
+  - AC → test map above rewritten: all 38 ACs and A11Y-1–A11Y-20 name existing files (header note added). AC with no automated test: **AC-38 only** (manual R1 checklist by Raja; A11Y-3 / A11Y-4 are the proxies).
+- Results:
+  - `npm run lint` 0 · `npm run typecheck` 0 · `npm run test` 139 files / 3 767 pass (incl. `smoke-tags` 24/24: every new test that seeds, submits or builds a preview is `@writes`; `vitest-config` C12 lists the new perf file only under the perf config; fixture `hygiene`).
+  - `npx playwright test --list`: 272 new tests (both projects); hosted selection (`--grep-invert "@writes|@local-mail|@local-only"`) lists only the GET-only parts: axe 42, landmarks 62, layout 60, motion 28; forms, focus and both keyboard specs list nothing hosted. No `@local-only` added.
+  - Perf, local proof (throwaway PG16 cluster `/tmp/pgv`, DB `perf3b` = repo migrations + seed.sql + the real volume seed via `ensureVolumeSeed`; scratch copy of the test outside the repo with the GoTrue sign-up replaced by a direct `auth.users` insert and the 5 page cases skipped; scratch, DB and evidence deleted, cluster stopped): 11/11 DB cases green — p95 `adjust_stock` 0.6 ms, history 5.5 / 1.8 / 6.3 ms, low stock 9.6 / 6.1 / 6.6 ms, preview 17.5 ms, apply runs max 52.7 ms; seed 1.3 s. Control red: `admin_stock_history` wrapped with `pg_sleep(0.2)` → the 3 history cases red ("p95 209.4 ms … expected ≤ 150"). Page TTFB cases unrun here (no `next start` + local Supabase); CI `perf` is the proof. Verification-only step (red-first protocol): green on the functions is expected; a red budget is the builder's (SQL / page) or `Blocked - needs architect`.
+  - E2E unrun here (no Docker / browsers). Expected red reasons for the builder, from reading the shipped code (test first, then code):
+    1. A11Y-17 (`landmarks`): below 1024 px each low-stock card needs one visible h3 naming the product (today the name is a styled `span`).
+    2. A11Y-16 / Part B §10 (`focus`): include toggles must announce the counts once, debounced (~500 ms); today the counts sit in a `role="status"` that updates on every tick → 5 announcements.
+    3. A11Y-8 / Part B §10 (`focus`): after a history page change focus moves to the summary line (`role="status"`, needs `tabIndex={-1}` + focus on mount when `page` changed); today nothing takes focus.
+    4. Anything axe / target / overflow reports on the new screens (unknown until CI runs).
+- Binding contracts for the builder (also in the file headers):
+  - Perf: none beyond shipped code; CI `perf` job unchanged (exports, `next start`, `npm run test:perf`). Page markers read: card title "Stock to check" + "{out} out of stock"; low-stock rows show their SKU; history summary "Showing 1–25 of {n} changes"; preview checkboxes `id="include-{variantId}"`.
+  - Targets: a labelled radio / checkbox is measured by its label row (≥ 44 × 44; Part B §2), all other targets by themselves; no overlaps; row stock links and the variant stock nav links ≥ 48 px tall, half-width Adjust / History ≥ 44 px wide; "Review", "Apply filters", "Find variants", "Preview changes" ≥ 48 px; history date inputs ≥ 44 px tall.
+  - Busy states (reduced motion): history filter → `aria-busy="true"` region with "Loading…"; preview GET in flight → `#preview-changes` reads "Building preview…"; apply in flight → confirm reads "Applying…", focus stays in the dialog; adjust dialog stays open with focus inside while its action is in flight.
+  - Forced colors: stock badges, signed changes, preview results ("Will change", "No change", "Problem…", "Not included") and adjust dialog warnings keep text plus a rendered svg (≥ 8 px).
+  - Focus: "Adjust again" → first "Change" radio; refusals → inside the alert; direction change → focus stays on the radio and "Reason cleared…" is announced once; history "Apply filters" and low-stock "Apply" keep focus; "Show" filter → one "Showing {n} rows: …"; stale → `#preview-changes` with one "Preview is out of date."; dialogs are `:modal`.
+  - A11Y-6: ErrorSummary links in the order Change (fieldset or its first radio), Quantity, Reason; all radios of both groups `aria-invalid="true"`; field errors carry an icon.
+- State: steps 24–25 tests written; perf DB cases green locally, page cases and all new e2e pending CI; e2e expected partly red (items 1–3 above) until the builder's step 25 work. Steps 24 and 25 not ticked (builder ticks after green). Not committed.
+- Assumptions / open issues:
+  - [Certain] A11Y-18 on the preview cannot show Tamil values: the spec §4 `bulk_price_preview` returns no `name_ta` / `label_ta`, and the seeded bulk products have no Tamil names. The layout test only checks that no Tamil text appears outside `lang="ta"` there (passes vacuously). Adding Tamil to the preview is a spec (SQL) change → designer/architect decision, not proposed here.
+  - [Certain] The perf "7-day range" history case covers all 5 000 rows: `receive_stock_core` / `adjust_stock` stamp `now()`, and backdating would need direct ledger inserts, which the spec row excludes ("seeded via `private.receive_stock_core`"). The case still runs the range predicates; it does not narrow.
+  - [Certain] The 500-row preview layout case (A11Y-2) uses `seedBulkTooMany` (501 variants) with one variant deactivated by `sql` and `status=active`; no fixture change was needed.
+  - [Likely] 03b pages put h3 cards directly under the h1 on history / low stock (no h2 between, per Part B §5/§6), so the landmarks spec checks "one h1, first" and h2 order, not the 03a "no skipped level" rule.
+  - [Likely] `forcedColors: 'active'` and the `:modal` check rely on Chromium (both projects are Chromium); the svg lookup uses `local-name()="svg"` XPath.
+  - [Uncertain] All new e2e selectors are unrun (no browsers in this sandbox): pagination link "Next" inside nav "Pagination", the low-stock "Show" option labels, the category type-ahead in A11Y-4 (falls back to Home + ArrowDown), `fill()` on the history date inputs in the keyboard journey (no pointer event, but not keystrokes; native date segment order depends on locale). First CI run decides; selector fixes are the tester's.
+  - [Uncertain] CI time: the new perf file adds roughly 1–2 min (seed + 16 cases, 50 samples each; the 500-row page × 55); the `perf` job limit is 20 min.
+- Next: orchestrator — CI run (perf, e2e incl. hosted listing); builder — step 24 only if a perf budget is red (SQL / page), step 25 fixes (items 1–3 plus whatever axe / layout report), green with all six verification commands; tester — selector fixes from the first CI run if any.
