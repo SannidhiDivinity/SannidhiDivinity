@@ -260,3 +260,73 @@ export const SECTION_11_STATIC = [
   'Prices updated',
 ] as const;
 export const STEP_OF = (n: number) => `Step ${n} of 3`;
+
+// ---- 03b steps 19–20 (spec Part B §4, §5; AC text first). Formatters are literal copies of the spec sentences.
+
+/** Part B §4 adjust sentences with values. `{reason}` is the reason label (REASONS), never the code. */
+export const ADJUST_TEXT = {
+  removeUpTo: (available: number) => `You can remove up to ${available}.`,
+  removeUpToReserved: (available: number, reserved: number) =>
+    `You can remove up to ${available}. ${reserved} are reserved for customer orders.`,
+  confirmRemoveTitle: (qty: number, sku: string) => `Remove ${qty} from ${sku}?`,
+  confirmAddTitle: (qty: number, sku: string) => `Add ${qty} to ${sku}?`,
+  confirmBody: (product: string, label: string, reason: string) => `${product}, ${label}. Reason: ${reason}.`,
+  confirmRemove: 'Remove from stock',
+  confirmAdd: 'Add to stock',
+  onHandLine: 'On hand:',
+  availableLine: 'Available:',
+  warnOut: (sku: string) => `This leaves ${sku} out of stock. Customers will see 'Out of stock'.`,
+  warnLow: (sku: string) => `This takes ${sku} to low stock.`,
+  removedText: (qty: number, sku: string, reason: string, onHand: number, available: number) =>
+    `${qty} removed from ${sku} (${reason}). On hand is now ${onHand}, available ${available}.`,
+  addedText: (qty: number, sku: string, reason: string, onHand: number, available: number) =>
+    `${qty} added to ${sku} (${reason}). On hand is now ${onHand}, available ${available}.`,
+  backTo: (place: string) => `Back to ${place}`,
+  errorSummary: (n: number) => `Fix ${n} problems to continue`,
+  moreThanAvailable: (available: number, sku: string, onHand: number, reserved: number) =>
+    `You can remove up to ${available}. ${sku} has ${onHand} on hand and ${reserved} reserved for customer orders.`,
+  moreThanOnHand: (onHand: number) => `You can remove up to ${onHand}. That's all the stock on hand.`,
+  belowReservedText: (sku: string, onHand: number, reserved: number, available: number) =>
+    `${sku} now has ${onHand} on hand and ${reserved} reserved for customer orders, so you can remove up to ${available}. Stock may have changed since you opened this page.`,
+  belowReservedNone: (sku: string, reserved: number) => `${sku} has no stock available to remove. ${reserved} are reserved for customer orders.`,
+  stockChangedText: (sku: string, onHand: number, reserved: number, available: number) =>
+    `${sku} now has ${onHand} on hand and ${reserved} reserved (${available} available). Someone received or adjusted it after you opened this page. Check the count, then review again.`,
+  reasonCleared: (dir: 'up' | 'down') => `Reason cleared. Choose a reason for ${dir === 'up' ? 'adding' : 'removing'} stock.`,
+  reasonWrongDirection: (reason: string, dir: 'up' | 'down') =>
+    `'${reason}' can only be used when ${dir === 'up' ? 'adding' : 'removing'} stock.`,
+  sessionEnded: 'Your session has ended. Sign in again in a new tab, then try again.',
+} as const;
+
+/** Part B §4 reason options per change, in screen order. */
+export const REASONS_DOWN = ['damaged', 'expired', 'lost', 'count_correction', 'returned_to_supplier', 'other'] as const;
+export const REASONS_UP = ['found', 'count_correction', 'other'] as const;
+/** No-JS / server render: all seven (Part B §4 item 3). */
+export const REASONS_ALL = ['damaged', 'expired', 'lost', 'count_correction', 'found', 'returned_to_supplier', 'other'] as const;
+
+/** Part B §5 history sentences with values and column names (desktop table / card dt). */
+export const HISTORY_TEXT = {
+  showing: (from: number, to: number, total: number) => `Showing ${from}–${to} of ${total} ${total === 1 ? 'change' : 'changes'}`,
+  caption: (sku: string) => `Stock history for ${sku}`,
+  columns: ['When', 'Type', 'Change', 'After', 'Reason', 'Reference', 'By'] as const,
+  afterLine: (onHand: number, reserved: number) => `On hand ${onHand} · Reserved ${reserved}`,
+  emptyText: (sku: string) => `Receipts, adjustments and order holds for ${sku} will appear here.`,
+  receiveStock: 'Receive stock',
+  onHand: 'On hand',
+  reserved: 'Reserved',
+  none: 'none',
+  dash: '—',
+} as const;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+/**
+ * "22 Dec 2026, 4:05 pm" in Asia/Kolkata (UTC+05:30, no DST), computed by hand so expectations never import the
+ * app's formatter (Part B ground rules, 03a §8/§9 format).
+ */
+export function istWhen(iso: string): string {
+  const d = new Date(Date.parse(iso) + (5 * 60 + 30) * 60_000);
+  const h24 = d.getUTCHours();
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${h12}:${mm} ${h24 < 12 ? 'am' : 'pm'}`;
+}
