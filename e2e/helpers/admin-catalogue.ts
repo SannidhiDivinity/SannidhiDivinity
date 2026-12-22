@@ -200,11 +200,11 @@ export async function captureAction(page: Page, trigger: () => Promise<void>, op
 }
 
 /**
- * Multipart part for a server-action form field. Next/React `encodeReply` sends FormData fields as `<n>_<field>`
- * (e.g. `1_quantity`); a plain `<field>` is accepted too.
+ * Multipart part for a server-action form field. React 19.3 `encodeReply` sends FormData fields as `_<n>_<field>`
+ * (formFieldPrefix + "_" + id + "_", e.g. `_1_quantity`); older `<n>_<field>` and a plain `<field>` are accepted too.
  */
 function actionFieldPattern(field: string): RegExp {
-  return new RegExp(`(name="(?:\\d+_)?${field}"\\r\\n\\r\\n)([^\\r]*)`);
+  return new RegExp(`(name="(?:_?\\d+_)?${field}"\\r\\n\\r\\n)([^\\r]*)`);
 }
 
 /** Value of a server-action form field in a captured multipart body, or undefined when absent. */
@@ -231,12 +231,12 @@ export async function replayAction(
   request: APIRequestContext,
   action: CapturedAction,
   rewrite: (body: string) => string = (b) => b,
-): Promise<{ status: number; text: string }> {
+): Promise<{ status: number; text: string; location?: string }> {
   const keep = ['content-type', ACTION_HEADER, 'next-router-state-tree', 'accept', 'origin'];
   const headers = Object.fromEntries(Object.entries(action.headers).filter(([k]) => keep.includes(k.toLowerCase())));
   headers.origin ??= new URL(action.url).origin;
   const res = await request.post(action.url, { headers, data: Buffer.from(rewrite(action.body.toString('latin1')), 'latin1'), maxRedirects: 0 });
-  return { status: res.status(), text: await res.text() };
+  return { status: res.status(), text: await res.text(), location: res.headers()['location'] };
 }
 
 /** An APIRequestContext with a principal's cookies (for replays). Caller disposes it. */

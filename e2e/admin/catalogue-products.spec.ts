@@ -133,7 +133,8 @@ test.describe('AC-7 edit (step 17)', () => {
     // a second save from the same page works: the page refreshed its expectedUpdatedAt token (Part B §4)
     await page.getByLabel(COPY.description, { exact: true }).fill('Second edit.');
     await save.click();
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    // any alert except Next's always-present route announcer (#__next-route-announcer__, role="alert") fails the save
+    await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toHaveCount(0);
     await expect.poll(async () => (await productRow(p.id)).description).toBe('Second edit.');
   });
 
@@ -162,7 +163,7 @@ test.describe('AC-8 / AC-36 activation (step 17, D6)', () => {
     await page.goto(paths.product(p.id));
     const before = await auditRows(p.id);
     await page.getByRole('button', { name: c.activation.activate }).click();
-    await expect(page.getByRole('alert')).toContainText(c.activation.blocker);
+    await expect(page.getByRole('alert').filter({ hasText: c.activation.blocker })).toBeVisible();
     await expect(page.getByRole('link', { name: c.activation.goToVariants })).toBeFocused();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect((await productRow(p.id)).is_active).toBe(false);

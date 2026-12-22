@@ -404,3 +404,10 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Uncertain] Pressing Space on a focused file input emits Playwright's `filechooser` in headless Chromium (journey step 4); first CI run confirms.
   - [Certain] A11Y-3 runs only in `exclusive` (1280 project) with a 360 × 740 viewport set by the spec; A11Y-8 runs in both parallel projects at 360 px.
 - Next: builder — step 22 (expected green without code change unless a budget is missed → `Blocked - needs architect`), then step 23 fixes until CI e2e is green; then step 24 doc.
+
+#### tester · 03a e2e fixes G1–G4 (steps 15, 17, 19) · 2026-12-22
+- Read: verifier diagnosis of CI e2e log; React 19.3 client `encodeReply` (FormData prefix `formFieldPrefix + "_" + id + "_"`).
+- Produced (03a test files only; no pre-03a test or source touched): G1 `e2e/helpers/admin-catalogue.ts` field regex accepts `_<n>_<field>` (`(?:_?\d+_)?`); `replayAction` also returns `location`. G2 `catalogue-forbidden-writes.spec.ts`: anon stays in REFUSED but now asserts 307 to `/sign-in` (01 proxy, AC-24) plus unchanged rows/movements/audit. G3 `catalogue-conflict.spec.ts` C22 price 299.50 → 289.50 (≤ MRP ₹299, ≠ seeded price). G4 alert locators filtered by expected text (AC-38 stale order, AC-8 blocker); AC-7 "no alert" now excludes only Next's `#__next-route-announcer__`.
+- Results: typecheck 0, lint 0. e2e not re-run locally (needs stack); CI to confirm.
+- Assumptions: [Certain] React 19.3 prefix per node_modules source. [Likely] the AC-7 count failure was the route announcer; if a real alert remains, it is a source bug. [Certain] assertions not weakened (same codes/rows checked; anon now checks the actual guard).
+- Next: verifier re-runs e2e in CI.

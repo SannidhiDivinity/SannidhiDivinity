@@ -1,7 +1,8 @@
 // 03a step 19 — server-side refusal of catalogue and receive writes over HTTP (AC-25, FR-3, NFR-S1; spec Part C §5
 // capture-and-replay). A store_admin's real server-action request is captured with page.route and ABORTED (so it
 // never runs), then replayed with the cookies of inventory_operator, fulfilment_operator, customer and anon. The
-// server must refuse each (FORBIDDEN / UNAUTHENTICATED) and the rows must stay unchanged. This tests the action's
+// server must refuse each signed-in non-admin (FORBIDDEN); anon is stopped earlier by the 01 proxy, which answers
+// 307 to /sign-in before the action runs (AC-24). Either way the rows must stay unchanged. This tests the action's
 // own guard without depending on build-time action ids. @writes: seeds and posts on the ephemeral stack only.
 import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
@@ -30,11 +31,14 @@ test.beforeEach(async () => {
   s = await seedScenario();
 });
 
+/** Anon never reaches the action: the 01 proxy redirects any /admin request to sign-in (AC-24). */
+const SIGN_IN_REDIRECT = 'REDIRECT_TO_SIGN_IN';
+
 const REFUSED: [Principal, string][] = [
   ['inventory_operator', 'FORBIDDEN'],
   ['fulfilment_operator', 'FORBIDDEN'],
   ['customer', 'FORBIDDEN'],
-  ['anon', 'UNAUTHENTICATED'],
+  ['anon', SIGN_IN_REDIRECT],
 ];
 
 async function expectRefused(
@@ -48,7 +52,13 @@ async function expectRefused(
     const ctx = await requestAs(principal, baseURL);
     try {
       const res = await replayAction(ctx, action);
-      expect(actionErrorCode(res.text), `${principal}: ${res.status}`).toBe(code);
+      if (code === SIGN_IN_REDIRECT) {
+        expect(res.status, `${principal}: status`).toBe(307);
+        expect(res.location, `${principal}: location`).toBeTruthy();
+        expect(new URL(res.location!, 'http://placeholder.test').pathname, `${principal}: redirect target`).toBe('/sign-in');
+      } else {
+        expect(actionErrorCode(res.text), `${principal}: ${res.status}`).toBe(code);
+      }
     } finally {
       await ctx.dispose();
     }

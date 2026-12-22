@@ -256,7 +256,7 @@ test.describe('AC-38 reorder (one atomic call per move)', () => {
       await other.close();
     }
     await page.getByRole('button', { name: c.images.down(2) }).click();
-    await expect(page.getByRole('alert')).toContainText(COPY.imageOrderChanged);
+    await expect(page.getByRole('alert').filter({ hasText: COPY.imageOrderChanged })).toBeVisible();
     expect(await activeOrder(p.id)).toEqual([ids[1], ids[0], ...ids.slice(2)]);
   });
 

@@ -133,13 +133,13 @@ test('AC-34 C22 the page token round-trips: a re-post of the same save with its 
   const p = await ctx.newPage();
   try {
     await p.goto(paths.variant(v.productId, v.id));
-    await p.getByLabel(COPY.price, { exact: true }).fill('299.50');
+    await p.getByLabel(COPY.price, { exact: true }).fill('289.50'); // ≤ MRP ₹299 (fixture) and ≠ the seeded ₹299, so the client check lets it through
     // let the real save through, keeping a copy of its request (token = the page's updated_at, verbatim)
     const saved = await captureAction(p, async () => {
       await p.getByRole('button', { name: COPY.saveChanges }).click();
     });
     await expect(p.getByText(COPY.variantSaved(v.sku))).toBeVisible();
-    expect(await priceOf(v.id)).toBe(29950);
+    expect(await priceOf(v.id)).toBe(28950);
     const audits = await auditCount(v.id);
     // re-post (double submit / Back + resubmit): row already holds every submitted value → replayed
     const again = await replayAction(p.request, saved);
