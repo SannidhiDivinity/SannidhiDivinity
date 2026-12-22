@@ -199,6 +199,8 @@ export function ReceiveForm({ variantId, sku, label, productName, onHand, idempo
           setReview(null);
           moveFocus('quantity');
         }}
+        // Escape: focus returns to the trigger ("Review", A11Y-11); "Go back" moves it to Quantity (Part B §11).
+        onEscape={() => setReview(null)}
       >
         {shown && shown.quantity > LARGE ? <p className="font-semibold text-ink-900">{t.largeQuantity}</p> : null}
       </ConfirmDialog>

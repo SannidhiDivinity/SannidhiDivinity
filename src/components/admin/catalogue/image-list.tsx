@@ -107,9 +107,17 @@ function AltEditor({ productId, image, onDone }: { productId: string; image: Adm
 
 export function ImageList({ productId, images, canEdit }: { productId: string; images: AdminImageDetail[]; canEdit: boolean }) {
   const fromProps = images.filter((i) => i.isActive).sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
-  // After a move the returned order is shown until the page re-renders with new props.
-  const [local, setLocal] = useState<{ source: AdminImageDetail[]; order: AdminImage[] } | null>(null);
-  const active: AdminImage[] = local && local.source === images ? local.order : fromProps;
+  // After a move the server-returned order is shown until the props catch up with it. A late refresh from an
+  // earlier move (older order) must not replace it, or the next click would send stale ids (AC-38).
+  const [local, setLocal] = useState<AdminImage[] | null>(null);
+  // Props now match the saved order, or the set of images changed (upload, hide, show): drop the local copy
+  // (adjusting state while rendering, so no extra effect pass).
+  const propsIds = fromProps.map((i) => i.id);
+  const localStale =
+    local !== null &&
+    (local.map((i) => i.id).join(',') === propsIds.join(',') || local.length !== propsIds.length || local.some((i) => !propsIds.includes(i.id)));
+  if (localStale) setLocal(null);
+  const active: AdminImage[] = local && !localStale ? local : fromProps;
   const hidden = images.filter((i) => !i.isActive);
 
   const [announcement, setAnnouncement] = useState('');
@@ -122,9 +130,10 @@ export function ImageList({ productId, images, canEdit }: { productId: string; i
   const toast = useOptionalToast();
   const refresh = useRefresh();
 
+  // A11Y-8: focus the moved image's button once the move has finished (buttons are disabled while pending).
   useEffect(() => {
     const target = focusAfter.current;
-    if (!target || !listRef.current) return;
+    if (pending || !target || !listRef.current) return;
     focusAfter.current = null;
     const card = listRef.current.querySelector<HTMLElement>(`[data-image-id="${target.id}"]`);
     const opposite: Direction = target.direction === 'up' ? 'down' : 'up';
@@ -152,13 +161,14 @@ export function ImageList({ productId, images, canEdit }: { productId: string; i
       }
       if (!res.ok) {
         // AC-38: a stale or impossible order reloads the latest order; the alert says so.
+        setLocal(null);
         setError(res.error);
         refresh();
         return;
       }
       const order = Array.isArray(res.data) ? res.data : null;
       const newPosition = order ? order.findIndex((i) => i.id === image.id) + 1 : direction === 'main' ? 1 : direction === 'up' ? position - 1 : position + 1;
-      if (order) setLocal({ source: images, order });
+      if (order) setLocal(order);
       focusAfter.current = { id: image.id, direction };
       setAnnouncement(t.moved(position, newPosition));
     });
@@ -186,10 +196,12 @@ export function ImageList({ productId, images, canEdit }: { productId: string; i
       }
       setHiding(null);
       if ('error' in res && res.error) {
+        setLocal(null);
         setError(res.error.code === 'CONFLICT' ? { code: 'CONFLICT', message: messages.adminCatalogue.conflict.reload } : res.error);
         refresh();
         return;
       }
+      setLocal(null);
       if (!isActive) {
         focusWhenReady(next ? `[data-image-id="${next.id}"] h3` : '#images-on-shop', undefined, () => !listRef.current?.querySelector(`[data-image-id="${image.id}"]`));
       }

@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
+import { ProductSubnav } from '@/components/admin/catalogue/product-subnav';
 import { StatusBadge } from '@/components/admin/catalogue/status-badge';
 import { VariantForm } from '@/components/admin/catalogue/variant-form';
 import { VariantStockFigures } from '@/components/admin/catalogue/variant-stock-figures';
@@ -51,6 +52,14 @@ export default async function EditVariantPage({ params }: Props) {
         backHref={listPath}
         backLabel={detail.product.name}
         status={<StatusBadge active={v.isActive} />}
+      />
+      {/* Part B §1: the product sub-nav shows on every /admin/catalogue/products/<id>* page (A11Y-15). */}
+      <ProductSubnav
+        productId={id}
+        current="variants"
+        variantCount={detail.variants.length}
+        imageCount={detail.images.filter((i) => i.isActive).length}
+        showHistory={canEdit}
       />
       {canEdit ? (
         <VariantForm

@@ -1,53 +1,78 @@
 'use client';
 // BusyRegion (03a spec Part B §3 "Loading", A11Y-16): while a filter or page change of an admin list is in flight
-// the old rows stay, the region carries aria-busy="true" and shows the text "Loading…" (no spinner, no motion).
-// Progressive: the GET filter form and the pagination links work without JS; this only listens to them.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+// the old rows stay (dimmed), the region carries aria-busy="true" and shows the text "Loading…" (no motion).
+// Like the 02 storefront listing (listing-busy.tsx), the GET filter form and the pagination links inside the region
+// navigate client-side inside a transition, so the busy state lasts exactly as long as the navigation. Without JS
+// the form (method=get, action) and the links work unchanged.
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useTransition, type ReactNode } from 'react';
 import { messages } from '@/lib/i18n/messages/en';
+import { cn } from '@/lib/cn';
 
 type BusyRegionProps = {
   label: string;
   /** id of the GET filter form whose submit starts a change. */
   formId: string;
-  /** The canonical list URL of the rendered rows; a new value (client navigation done) clears the busy state. */
-  resetKey: string;
+  /** The canonical list URL of the rendered rows (kept for callers; the transition now owns the busy state). */
+  resetKey?: string;
   className?: string;
   children: ReactNode;
 };
 
-export function BusyRegion({ label, formId, resetKey, className, children }: BusyRegionProps) {
-  // Busy only for the rows it was set on: once new rows (a new resetKey) render, it is no longer busy.
-  const [busyFor, setBusyFor] = useState<string | null>(null);
-  const busy = busyFor === resetKey;
+/** The list URL for a GET filter form: empty values dropped, page reset to 1 (omitted). */
+export function filterFormHref(form: HTMLFormElement): string {
+  const action = new URL(form.getAttribute('action') || window.location.pathname, window.location.href);
+  const params = new URLSearchParams();
+  for (const [name, value] of new FormData(form)) {
+    if (typeof value !== 'string' || name === 'page') continue;
+    const v = value.trim();
+    if (v !== '') params.append(name, v);
+  }
+  const qs = params.toString();
+  return `${action.pathname}${qs ? `?${qs}` : ''}`;
+}
+
+export function BusyRegion({ label, formId, className, children }: BusyRegionProps) {
+  const router = useRouter();
+  const [busy, startTransition] = useTransition();
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const form = document.getElementById(formId);
     const region = ref.current;
     const onSubmit = (e: Event) => {
-      if (!e.defaultPrevented) setBusyFor(resetKey);
+      if (e.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+      e.preventDefault();
+      const href = filterFormHref(form);
+      startTransition(() => router.push(href, { scroll: false }));
     };
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const a = (e.target as Element | null)?.closest?.('nav a[href]');
-      if (a && region?.contains(a)) setBusyFor(resetKey);
+      const a = (e.target as Element | null)?.closest?.('nav a[href]') as HTMLAnchorElement | null;
+      if (!a || !region?.contains(a) || (a.target && a.target !== '_self')) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      e.preventDefault();
+      startTransition(() => router.push(`${url.pathname}${url.search}`));
     };
-    // A page restored from the back/forward cache must not stay busy.
-    const onShow = () => setBusyFor(null);
     form?.addEventListener('submit', onSubmit);
     region?.addEventListener('click', onClick);
-    window.addEventListener('pageshow', onShow);
     return () => {
       form?.removeEventListener('submit', onSubmit);
       region?.removeEventListener('click', onClick);
-      window.removeEventListener('pageshow', onShow);
     };
-  }, [formId, resetKey]);
+  }, [formId, router]);
 
   return (
-    <section ref={ref} aria-label={label} aria-busy={busy ? 'true' : undefined} className={className}>
-      {busy ? <p className="font-semibold text-ink-900">{messages.common.loading}</p> : null}
-      {children}
+    <section ref={ref} aria-label={label} aria-busy={busy ? 'true' : undefined} className={cn('relative', className)}>
+      {busy ? (
+        <>
+          {/* 02 pattern: a 2 px gold bar; static here, so nothing moves under reduced motion. */}
+          <div aria-hidden="true" className="h-0.5 w-full rounded-full bg-gold-400" />
+          <p className="font-semibold text-ink-900">{messages.common.loading}</p>
+        </>
+      ) : null}
+      <div className={cn('flex flex-col gap-4', busy && 'opacity-60')}>{children}</div>
     </section>
   );
 }

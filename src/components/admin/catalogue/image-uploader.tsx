@@ -13,7 +13,7 @@ import {
 } from '@/app/admin/catalogue/actions';
 import { FormAlert } from '@/components/auth/form-alert';
 import { buttonBase, buttonVariants } from '@/components/ui/button';
-import { controlClass, describedBy } from '@/components/ui/field';
+import { describedBy } from '@/components/ui/field';
 import { AlertIcon, SpinnerIcon } from '@/components/ui/icons';
 import { Textarea } from '@/components/ui/textarea';
 import { messages } from '@/lib/i18n/messages/en';
@@ -217,13 +217,9 @@ export function ImageUploader({ target, idempotencyKey }: { target: ImageUploade
   return (
     <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4 rounded-card border border-line-soft bg-white p-4">
       {formError ? <FormAlert message={formError} /> : null}
-      <div className="flex flex-col gap-1">
-        <label
-          htmlFor={fileId}
-          className="text-body font-medium text-ink-900"
-        >
-          {t.choose}
-        </label>
+      <div className="relative flex flex-col gap-1">
+        {/* A11Y-7: the native file input stays in the tab order (visually hidden, never display:none) and
+            comes first so its styled <label> (a 48 px secondary button) can show the focus ring via `peer`. */}
         <input
           ref={fileInput}
           id={fileId}
@@ -233,11 +229,20 @@ export function ImageUploader({ target, idempotencyKey }: { target: ImageUploade
           aria-invalid={fileError ? true : undefined}
           aria-describedby={describedBy(file ? previewId : undefined, helperId, fileError ? fileErrorId : undefined)}
           onChange={(e) => void onChoose(e.target.files?.[0] ?? null)}
-          className={cn(
-            controlClass,
-            'cursor-pointer file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-full file:border-[1.5px] file:border-gold-400 file:bg-ivory-50 file:px-4 file:font-semibold file:text-maroon-700',
-          )}
+          className="peer sr-only"
         />
+        <label
+          htmlFor={fileId}
+          className={cn(
+            buttonBase,
+            buttonVariants.secondary,
+            'cursor-pointer self-start max-sm:w-full',
+            'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-maroon-700 peer-focus-visible:outline-solid',
+            fileError && 'border-error',
+          )}
+        >
+          {t.choose}
+        </label>
         <p id={helperId} className="text-small text-ink-600">
           {t.fileHelper}
         </p>

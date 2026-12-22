@@ -432,3 +432,27 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Likely] No-JS variant post: Next renders the `useActionState` result after the MPA post, so "abc" shows the price error and "1,799.50" saves 179950.
   - [Certain] No test path edited; no hosted change.
 - Next: verifier — CI on this branch (`e2e`, `perf`, `db`); builder — fix remaining step-23 reds from the CI log (max 3 attempts per step); reviewer — read `deploy-dev.md`.
+
+#### tester · 03a e2e fix H6 · 2026-12-22
+- Read: verifier diagnosis of CI failure `e2e/admin/catalogue-images.spec.ts:99` (C21 second image); `src/components/admin/catalogue/image-uploader.tsx` (onSubmit: alt text and file input cleared only after attach succeeds, kept on failure); `src/components/ui/toast.tsx` (TOAST_DURATION_MS 6000); every caller of `uploadProductImage`.
+- Produced (test paths only): `e2e/helpers/admin-images.ts` `uploadProductImage` now waits, after the click, for the success-only reset (Alt text value `''`, 30 s), then for `getByText('Image added.', { exact: true }).last()` visible; header comment explains why the toast alone is not a signal. `e2e/admin/catalogue-images.spec.ts` C21 final DB read is an `expect.poll` (20 s) on the same expected rows `['E2E first', 'E2E second']`.
+- Results: `npm run lint` 0 · `npm run typecheck` 0. e2e not run locally (no Supabase stack); CI to confirm.
+- State: other callers (AC-15 five formats, AC-15 append + focus, AC-15 5 MB boundary, A11Y-16 announced upload) only get a stricter wait; none reaches 8 images, so the uploader (and Alt text field) stays rendered after success.
+- Assumptions / open issues: [Certain] not weakened: the helper now requires success of this specific upload (a failure keeps the alt text and the wait times out); C21 expectations unchanged. [Likely] this was the root cause of the C21 red (stale toast from the first upload). Contract for builder (already met): the product uploader clears Alt text only on a successful attach.
+- Next: verifier re-runs CI `e2e`.
+
+#### builder · 03a e2e fixes H1-H5 · 2026-12-22
+- Read: CLAUDE.md, architecture.md, spec.md Part B §1, §3, §6, §11 and A11Y-7/8/11/15/16, plan.md latest logs; the failing specs (`e2e/a11y/admin-catalogue-{focus,forms,keyboard,landmarks,motion}.spec.ts`, `e2e/admin/catalogue-images.spec.ts`) and the verifier's H1–H5 diagnosis of CI on 8f73f4b.
+- Produced:
+  - H1 (A11Y-11): `src/components/ui/confirm-dialog.tsx` optional `onEscape` (Escape → `onEscape ?? onCancel`); `src/components/admin/inventory/receive-form.tsx` passes `onEscape={() => setReview(null)}` so Escape returns focus to "Review" while "Go back" still moves it to Quantity. Other ConfirmDialog users pass no `onEscape`, so they are unchanged.
+  - H2 (A11Y-7): `src/components/admin/catalogue/image-uploader.tsx` native file input is `peer sr-only` (focusable, not display:none, same id / accept / aria-describedby) placed before its `<label>`, which is styled as a secondary button (48 px; 44 px from lg, as Button) with a 2 px maroon outline on `peer-focus-visible`; error border on the label when the file has an error.
+  - H3 (A11Y-8 / AC-38): `src/components/admin/catalogue/image-list.tsx` keeps the server-returned order in local state, shows `local ?? props`, drops it when the props order equals it or the image set changed (during render), and on the move/hide error paths and after a hide/show succeeds; the focus-after-move effect waits until the transition is no longer pending.
+  - H4 (A11Y-15): `ProductSubnav` (current "variants", counts as the product header, History for store_admin) under the AdminPageHeader on `products/[id]/variants/[variantId]/page.tsx` and `variants/new/page.tsx`.
+  - H5 (Part B §3, A11Y-16): `src/components/admin/catalogue/busy-region.tsx` now intercepts the GET filter form submit (URL from FormData, empty values and page dropped) and the pagination links in the region, navigating with `startTransition(() => router.push(...))`; busy = transition pending: `aria-busy="true"`, visible "Loading…", static 2 px gold bar, rows at 60 % opacity, no transition. No server action. Without JS the form (method=get, action) and links work unchanged. Applies to the products list and the inventory list (same component).
+- Results: `npm run lint` 0 · `npm run typecheck` 0 · `npm run test` 102 files, 2644/2644 · `npm run build` exit 0. Not run here (no Docker daemon / local Supabase stack): `npm run test:db` (no SQL changed), `npm run test:e2e` — CI is the proof.
+- State: no step ticked; steps 15, 17, 19, 21, 23 await a green CI `e2e` (together with the tester's H6 fix).
+- Assumptions / open issues:
+  - [Likely] Chromium matches `:focus-visible` on a file input reached by Tab, so the label ring shows in A11Y-7.
+  - [Likely] Client-side filter navigation also makes the A11Y-16 polite "Showing …" announcement more reliable (the status node stays mounted).
+  - [Certain] No test path edited; no hosted change; no migration.
+- Next: orchestrator commits; verifier — CI `e2e` on the new commit.

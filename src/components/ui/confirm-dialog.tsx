@@ -14,12 +14,14 @@ export type ConfirmDialogProps = {
   confirmLoadingText?: string;
   onConfirm(): void;
   onCancel(): void;
+  /** Escape handler; defaults to onCancel. Lets "Go back" and Escape move focus differently. */
+  onEscape?(): void;
   children?: ReactNode;
 };
 
 /**
  * Native modal <dialog> (showModal gives focus trap + inert background). Escape fires the native
- * "cancel" event, which calls onCancel. Focus returns to whatever opened the dialog.
+ * "cancel" event, which calls onEscape (or onCancel when not given). Focus returns to whatever opened the dialog.
  */
 export function ConfirmDialog({
   open,
@@ -32,6 +34,7 @@ export function ConfirmDialog({
   confirmLoadingText,
   onConfirm,
   onCancel,
+  onEscape,
   children,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -84,7 +87,7 @@ export function ConfirmDialog({
 
   function handleCancel(e: SyntheticEvent<HTMLDialogElement>) {
     e.preventDefault(); // parent owns `open`; it closes the dialog through state
-    onCancel();
+    (onEscape ?? onCancel)();
   }
 
   return (
