@@ -1,5 +1,5 @@
 # Plan: Admin catalogue (03a)
-Spec: ./spec.md · Intent: ./intent.md · Status: draft · Date: 2026-12-22 · Holds: architecture lock, schema lock (roadmap 2026-12-22)
+Spec: ./spec.md · Intent: ./intent.md · Status: approved (Raja 2026-12-22) · Date: 2026-12-22 · Holds: architecture lock, schema lock (roadmap 2026-12-22)
 
 Assumes D1–D9 approved as recommended (**pending Raja**; the spec gate confirms). If Raja picks an alternative for any D#, the steps marked [D#] are re-planned before build, never after. Conflict resolutions C1–C22 (spec top; C15–C22 from the architect plan review) override Parts A–C wherever they differ; Part C rows written against the earlier Part A are read through C1–C22.
 Architecture: spec §8 items 1–10 land in architecture.md (decision log) by the architect only after Raja approves them at the spec gate, before step 2; 03a holds the architecture lock. No builder step edits architecture.md or roadmap.md.
