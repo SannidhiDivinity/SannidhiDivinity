@@ -1,5 +1,5 @@
 # Spec: Admin catalogue (03a)
-Intent: ./intent.md · Status: draft — all parts merged, plan-review ambiguities resolved (C15–C22), awaiting Raja · Date: 2026-12-22
+Intent: ./intent.md · Status: approved (Raja 2026-12-22: D1–D9 as recommended, four existing-test updates) · Date: 2026-12-22
 Holds: architecture lock and schema lock (roadmap commit 18ae24a, pending merge as PR 5).
 Part A technical (architect, aligned 2026-12-22 with Part B and Part C assuming D1–D9 are approved as recommended). Part B UX (designer). Part C test strategy (tester).
 
