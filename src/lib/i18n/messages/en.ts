@@ -1027,6 +1027,8 @@ export const messages = {
       reasonCleared: (dir: 'up' | 'down') => `Reason cleared. Choose a reason for ${dir === 'up' ? 'adding' : 'removing'} stock.`,
       unconfirmed: "We couldn't confirm the adjustment. Try again. It won't be counted twice.",
       tryAgain: 'Try again',
+      loadErrorTitle: "We couldn't load this variant's stock",
+      loadErrorText: 'Please try again.',
       serverError: 'Something went wrong and the stock was not changed. Please try again.',
       forbidden: "You don't have permission to adjust stock.",
       sessionEnded: 'Your session has ended. Sign in again in a new tab, then try again.',

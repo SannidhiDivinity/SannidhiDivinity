@@ -15,6 +15,15 @@ export type StockVariant = ReceiveVariant;
 /** One header read per request (the 03a receive read, aliased as getVariantForStock). */
 export const loadStockVariant = cache(async (db: Db, id: string): Promise<StockVariant | null> => getVariantForStock(db, id));
 
+/** Plan step 17: a failed header read is the page's error state, never a throw; a missing variant stays null (404). */
+export async function tryLoadStockVariant(db: Db, id: string): Promise<StockVariant | null | 'error'> {
+  try {
+    return await loadStockVariant(db, id);
+  } catch {
+    return 'error';
+  }
+}
+
 /** `from` ∈ inventory (default) · low-stock · product; anything else → inventory. */
 export function parseFrom(v: string | string[] | undefined): StockFrom {
   const s = Array.isArray(v) ? v[0] : v;
@@ -25,6 +34,12 @@ export function parseFrom(v: string | string[] | undefined): StockFrom {
 export function backLink(from: StockFrom, v: Pick<StockVariant, 'productId' | 'productName'>): { href: string; label: string } {
   if (from === 'low-stock') return { href: '/admin/inventory/low-stock', label: messages.adminInventory.lowStock.h1 };
   if (from === 'product') return { href: `/admin/catalogue/products/${v.productId}/variants`, label: v.productName };
+  return { href: '/admin/inventory', label: messages.admin.sections.inventory };
+}
+
+/** Back link when the variant could not be read: "‹ Low stock" for that origin, otherwise "‹ Inventory". */
+export function fallbackBackLink(from: StockFrom): { href: string; label: string } {
+  if (from === 'low-stock') return { href: '/admin/inventory/low-stock', label: messages.adminInventory.lowStock.h1 };
   return { href: '/admin/inventory', label: messages.admin.sections.inventory };
 }
 

@@ -1,7 +1,8 @@
 // Stock-history page /admin/inventory/variants/<variantId>/history (03b spec Part A AC-8–AC-11, AC-27; Part B §5).
 // requireRole('inventory') first (store_admin, inventory_operator); a malformed or unknown id → admin 404. GET filter
 // form (`type`, `from_date`, `to_date`; invalid values dropped, an inverted range drops both dates), 25 rows a page,
-// a page past the last renders the last page, `from` kept on every link. A failed read renders the error state.
+// a page past the last renders the last page, `from` kept on every link. A failed read (variant or history) renders
+// the error state.
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -22,7 +23,7 @@ import { cn } from '@/lib/cn';
 import { requireRole } from '@/server/auth/session';
 import { STOCK_PAGE_SIZE, stockHistory } from '@/server/services/stock';
 import { isUuid } from '../../../../catalogue/_lib/page';
-import { backLink, loadStockVariant, parseFrom, stockPageTitle } from '../_lib/stock-page';
+import { backLink, fallbackBackLink, parseFrom, stockPageTitle, tryLoadStockVariant } from '../_lib/stock-page';
 
 const t = messages.adminInventory;
 const h = t.history;
@@ -48,10 +49,28 @@ export default async function StockHistoryPage({ params, searchParams }: Props) 
   const { supabase } = await requireRole('inventory');
   const { variantId } = await params;
   if (!isUuid(variantId)) notFound();
-  const v = await loadStockVariant(supabase, variantId);
-  if (!v) notFound();
+  const v = await tryLoadStockVariant(supabase, variantId);
+  if (v === null) notFound();
   const sp = (await searchParams) ?? {};
   const from = parseFrom(sp.from);
+  if (v === 'error') {
+    // Plan step 17: a failed variant read renders the history error state, never a throw.
+    const back = fallbackBackLink(from);
+    return (
+      <div className="flex flex-col gap-6">
+        <AdminPageHeader title={h.title} backHref={back.href} backLabel={back.label} />
+        <EmptyState
+          title={h.errorTitle}
+          text={h.errorText}
+          action={
+            <Link href={withFrom(toStockHistoryHref(variantId, parseStockHistoryParams(sp)), from)} className={cn(buttonBase, buttonVariants.secondary)}>
+              {h.tryAgain}
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
   const back = backLink(from, v);
   const state = parseStockHistoryParams(sp);
   const filtered = state.type !== undefined || state.from_date !== undefined || state.to_date !== undefined;

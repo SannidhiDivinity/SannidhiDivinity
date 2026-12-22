@@ -175,6 +175,15 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
 
 - Builder CI e2e shards (2026-12-22): requested change to `.github/workflows/ci.yml` (e2e as a 3-shard matrix) NOT made: `Blocked - needs tester`, see the session log entry "builder · CI e2e shards". ci.yml unchanged.
 
+- Builder review fixes (2026-12-22, reviewer finding 4): source files changed outside "Files that change", recorded here after the fact:
+  - `src/components/ui/error-summary.tsx`: optional `title` formatter (default 03a heading unchanged; adjust uses "Fix {n} problems to continue").
+  - `src/components/ui/icons.tsx`: new `ArrowUp` / `ArrowDown` icons (used by `src/components/admin/signed-quantity.tsx`).
+  - `src/components/admin/catalogue/unsaved-guard.tsx` (03a): optional `title` / `body` props (default copy unchanged); **03a behaviour change**: same-page `#hash` links are no longer held by the leave dialog (BatchProblems / ErrorSummary links would otherwise open it). 03a tests unchanged and green.
+  - `src/components/admin/prices/bulk-prices-workspace.tsx`: new client component; the prices page cannot pass `onEdit` / `stale` across the server/client boundary, so the rule form, preview and batch problems share it.
+  - `src/components/admin/inventory/history-filters.tsx` and `src/components/admin/inventory/history-summary.tsx`: new client components split out of the history page (GET filter form with the inverted-range check; summary status line that takes focus after a page change, A11Y-8).
+  - Review fix (finding 11): `src/app/admin/inventory/variants/[variantId]/_lib/stock-page.ts` gains `tryLoadStockVariant` and `fallbackBackLink`; `en.ts` gains `adminInventory.adjust.loadErrorTitle` / `loadErrorText`.
+- Test-side files not in the plan's lists, **added by tester** (recorded for completeness; the builder did not write or edit them): `e2e/helpers/admin-stock-a11y.ts`, `tests/fixtures/perf-admin.ts`, `tests/fixtures/stock-ops-sources.ts`, `tests/fixtures/db/race.ts` (additive), `tests/unit/components/admin-stock/LowStockEmpty.test.tsx`, `tests/unit/components/admin-stock/VariantSummary.test.tsx`, `tests/unit/admin/bulk-prices-page.test.tsx`, `tests/unit/admin/stock-touchups-pages.test.tsx`.
+
 ## Session log
 #### planner · plan draft · 2026-12-22
 - Read: CLAUDE.md, product.md, architecture.md (decision log to 2026-12-22 incl. explicit grants), roadmap.md (03b holds both locks; 03a dev migration still pending), 03b intent.md and spec.md (§0 D1–D8, conflicts C1–C20 / G1–G11, Part A §1–§10 incl. both migrations and rollbacks, Part B §0–§14, Part C §1–§9), 03a plan.md (format, lessons: CI types output, e2e locator fixes, dialog focus) and deploy-dev.md; code: `src/server/services/stock.ts`, `src/server/auth/session.ts`, `src/server/http/errors.ts` (`ADMIN_P0001`, `variantIdsFrom`), `src/app/admin/_shared/{run-action,action-result}.ts`, `src/app/admin/inventory/{page,actions}.tsx|ts`, `…/receive/page.tsx`, `src/components/admin/inventory/receive-form.tsx`, `src/components/admin/catalogue/catalogue-subnav.tsx`, `src/app/admin/page.tsx`, `src/lib/validation/{admin-catalogue,staff-roles}.ts`, `.github/workflows/ci.yml` (perf job + filter), `scripts/check-db-types.sh`, `package.json` scripts, tests layout (`supabase/tests` 00–28, `tests/db`, `tests/perf`, `tests/unit/**`, `e2e/**`), 03a action tests' contracts.
@@ -678,3 +687,34 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Likely] Stale rows' result-column colours (`text-error` on problem rows, `text-success` on change rows) still override ink-600 on that span; both are AA-contrast tokens, so no opacity-style failure.
   - [Uncertain] 03a `BusyRegion` (`busy-region.tsx`) still uses `opacity-60` on its children while busy; same contrast pattern but out of 03b scope and not hit by any current axe state. Flag for a later 03a/08 a11y pass.
 - Next: orchestrator commits tester fixes (`test:`) and these (`build:`), then reruns CI e2e.
+
+#### designer · review decisions · 2026-12-22
+- Read: CLAUDE.md, architecture.md, spec.md Part B (all), this plan's latest entries (tester · e2e failures 2860e02 item 5 and its designer note), shipped `stock-row-links.tsx`, `adjust/page.tsx`, `adjust-form.tsx` (header, action state), `radio-group.tsx` (columns), `price-preview.tsx` (debounce, live regions).
+- Produced: spec.md Part B only, each change marked "Amendment (review, 2026-12-22)" for the PR gate:
+  - (2) §3 + §9: Adjust/History links are half of the action line minus the 8 px gap (143 px inside the 03a card at 360), never below 44 × 48. Accept shipped; no card padding change.
+  - (3) §8.3 rows: English product name + variant label + SKU (no Tamil); A11Y-18 scope drops the preview. Tamil in the preview would need an architect change to `bulk_price_preview`; deferred.
+  - (6) §4 desktop: single column at all widths (max 480 px form), as the 03a receive page; RadioGroup options in two columns from 1024 px kept. Accept shipped.
+  - (7) §4 success: no-JS success = re-render with the server's figures and a fresh form, no ResultBox. Accept as progressive enhancement; risk noted for Raja (a no-JS re-submit records a second adjustment); candidate for 08.
+  - (8) §1, §3, §9: visible "Adjust" / "History" on every list; accessible names stay "Adjust stock for {SKU}" / "Stock history for {SKU}" (contain the visible text, WCAG 2.5.3).
+  - (12) §10: accept shipped; row results and Apply labels update at once, the `role="status"` counts line settles after 500 ms.
+- Results: docs only; no source, test or migration touched; nothing committed.
+- State: all six review items decided; no builder change required.
+- Assumptions / open issues:
+  - [Certain] Each accepted behaviour meets WCAG 2.2 AA and the 360 px rule (A11Y-14 44 × 48 floor holds at 143 px; Label in Name holds).
+  - [Likely] Tester should drop "preview" from Part C §2.2 row A11Y-18 and from `admin-catalogue-stock-layout.spec.ts`'s Tamil check if it visits the preview (Part C is the tester's; not edited here).
+  - [Uncertain] Whether Raja wants the no-JS adjust success box before R1 rather than in 08.
+- Next: tester aligns the A11Y-18 row; reviewer re-checks items 2, 3, 6, 7, 8, 12 against the amended Part B; Raja sees the amendments at the PR gate.
+
+#### builder · review fixes · 2026-12-22
+- Read: CLAUDE.md, architecture.md, spec.md (C21, FR-5, Part B §4–§6 states, Part C AC-6), this plan (step 17, Deviations, latest entries), adjust/history/receive/low-stock pages, `_lib/stock-page.ts`, `services/stock.ts`, `validation/admin-stock.ts`, `http/errors.ts`, `tests/unit/admin/stock-ops-pages-require-role.test.ts`, `tests/unit/validation/admin-stock.test.ts` (read only).
+- Produced (source only; no test paths edited):
+  - Finding 11: `src/app/admin/inventory/variants/[variantId]/_lib/stock-page.ts` adds `tryLoadStockVariant` (variant | null | 'error'; same cached read) and `fallbackBackLink(from)`. `adjust/page.tsx` and `history/page.tsx`: a failed variant read renders the page header (back link per `from`; "product" falls back to Inventory, as the product is unknown) and an inline EmptyState error with "Try again" (same URL, `from` and history filters kept); a missing variant still → `notFound()`. History reuses its "We couldn't load the stock history" copy; adjust gets new keys `adminInventory.adjust.loadErrorTitle` "We couldn't load this variant's stock" / `loadErrorText` "Please try again." Receive page not changed: it calls `getVariantForReceive` directly, not the shared loader (03a behaviour kept).
+  - Finding 4: Deviations from plan updated (six source files + the tester-added test-side files).
+  - Finding 10: NOT changed. `Blocked - needs tester` (and architect for C21): capping `AdjustInput.idempotencyKey` at 255 − len("admin-adjust:") = 242 would turn `tests/unit/validation/admin-stock.test.ts` "P1 / C21 any 1–255-character key passes" (`'k'.repeat(255)` must parse) red, and spec C21 / FR-5 / Part C AC-6 say the server accepts any 1–255-character key. Today a 243–255-char key reaches `adjust_stock`, which raises `INVALID_IDEMPOTENCY_KEY` → `VALIDATION_FAILED` 400 with no field (spec §3 mapping), nothing written; the page always renders a 36-char UUID, so only a crafted post hits it. Proposed fix once the spec/test agree: `IDEMPOTENCY_KEY_DB_MAX = 255`, `ADMIN_ADJUST_KEY_PREFIX = 'admin-adjust:'`, `AdjustInput.idempotencyKey = z.string().min(1).max(DB_MAX - PREFIX.length)` with the service building the key from the same constant; the test's 255 case changes to 242 and a 243 case fails. The 03a receive path has the same gap (`admin-receive:`, 14 chars) under 03a's approved tests.
+- Results: `npm run lint` 0 errors · `npm run typecheck` 0 errors · `npm run test` 3767/3767 across 139 files · `npm run build` exit 0. Not run here: `test:db` (no SQL change), `test:e2e` (no Docker / Supabase stack).
+- State: findings 11 and 4 done, finding 10 blocked; not committed.
+- Assumptions / open issues:
+  - [Certain] The page-matrix test's failed-rpc case still renders (the variant read there returns `{data:null}` → 404 path is unchanged; the new branch covers a thrown read).
+  - [Likely] No unit test yet covers a thrown variant read on adjust/history; tester may add one (expect the error EmptyState, never a throw).
+  - [Uncertain] Whether the architect prefers fixing finding 10 by shortening the prefix or hashing long keys instead of narrowing C21.
+- Next: tester/architect decide finding 10 (C21 range vs schema cap); orchestrator commits these as `build:`.
