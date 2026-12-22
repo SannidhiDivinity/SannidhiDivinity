@@ -35,6 +35,8 @@ const LOCAL = { tag: ['@writes', '@local-only'] };
 const GHEE_LOW = LOW_STOCK_BOUNDARY.atThreshold.sku; // SAM-GHEE-200ML
 const GHEE_OK = LOW_STOCK_BOUNDARY.aboveThreshold.sku; // SAM-GHEE-500ML
 const PANCHA = ['UTN-PANCHA-SMALL', 'UTN-PANCHA-LARGE']; // brass-panchapatra, both 0 on hand
+/** Page cap for a walk of the whole list: the walk stops at the first short page, this only bounds a runaway. */
+const ALL_PAGES = 1000;
 const VARIANT_PATH = new RegExp(`^/admin/inventory/variants/(${UUID.source})/(receive|adjust|history)$`);
 
 const subnav = (page: Page) => page.getByRole('navigation', { name: INVENTORY_SUBNAV.label });
@@ -45,7 +47,7 @@ const rowOf = (page: Page, sku: string) =>
   page.getByRole('main').locator('tr').filter({ has: page.getByRole('link', { name: LINKS.adjustName(sku), exact: true }) });
 
 /** Opens the low-stock page (with `search`) that lists `sku`, paging by URL. Returns false when no page lists it. */
-async function openPageListing(page: Page, sku: string, search: Record<string, string> = {}, maxPages = 20): Promise<boolean> {
+async function openPageListing(page: Page, sku: string, search: Record<string, string> = {}, maxPages = ALL_PAGES): Promise<boolean> {
   // Same stop rule as lowStockSkus: a short page (< 25 rows) or a repeat of the previous page (past-last shows the last).
   let previous = '';
   for (let n = 1; n <= maxPages; n++) {
@@ -101,20 +103,28 @@ for (const principal of ['store_admin', 'inventory_operator'] as const) {
     });
 
     test('AC-12 fixture facts: at the alert listed, one above not, out of stock listed before low', async ({ page }) => {
-      const skus = await lowStockSkus(page);
-      expect(skus).toContain(GHEE_LOW);
-      expect(skus).not.toContain(GHEE_OK);
-      for (const s of PANCHA) {
-        expect(skus).toContain(s);
-        expect(skus.indexOf(s)).toBeLessThan(skus.indexOf(GHEE_LOW));
-      }
+      // The whole list, walked to its last page (never a fixed page count): on an ephemeral stack, parallel @writes
+      // tests (03a E2E3A-*-OUT rows, 03b scenarios) put hundreds of out-of-stock rows ahead of the ghee row
+      // (available 5). Their concurrent writes also shift offset pages between requests: an added row repeats one row
+      // (harmless here), a row leaving the list can skip one, so the walk is retried; a real ordering or rule fault
+      // fails every attempt.
+      test.setTimeout(240_000);
+      await expect(async () => {
+        const skus = await lowStockSkus(page, {}, ALL_PAGES);
+        expect(skus).toContain(GHEE_LOW);
+        expect(skus).not.toContain(GHEE_OK);
+        for (const s of PANCHA) {
+          expect(skus).toContain(s);
+          expect(skus.indexOf(s)).toBeLessThan(skus.indexOf(GHEE_LOW));
+        }
+      }).toPass({ intervals: [1_000], timeout: 180_000 });
     });
 
     test('AC-12 Show filter by URL: show=out lists out-of-stock only, show=low lists low only', async ({ page }) => {
-      const out = await lowStockSkus(page, { show: 'out' });
+      const out = await lowStockSkus(page, { show: 'out' }, ALL_PAGES);
       for (const s of PANCHA) expect(out).toContain(s);
       expect(out).not.toContain(GHEE_LOW);
-      const low = await lowStockSkus(page, { show: 'low' });
+      const low = await lowStockSkus(page, { show: 'low' }, ALL_PAGES);
       expect(low).toContain(GHEE_LOW);
       for (const s of PANCHA) expect(low).not.toContain(s);
       expect(low).not.toContain(GHEE_OK);
@@ -224,13 +234,19 @@ test.describe('seeded low-stock rows', () => {
       test.use({ storageState: storageStatePath(principal) });
 
       test('AC-12 the rule on seeded rows: out of stock and threshold 0 first, then by available; inactive rows never', W, async ({ page }) => {
-        const skus = await lowStockSkus(page, {}, 200);
+        // Offset pages read in separate requests while parallel tests write: a row added ahead of ours moves our last
+        // row on page n to the top of page n + 1, so it is read twice (CI cf46b90: "-RES" twice). admin_low_stock's
+        // order is total (… , id; pgTAP 32 proves the paged list equals the rule), so a repeat across pages is a
+        // walk artifact: keep the first sighting. A row leaving the list can skip one of ours: retry the walk.
         const v = s.variants;
-        const mine = skus.filter((sku) => sku.startsWith(s.skuPrefix));
-        // available: OUT 0, T0 0 (threshold 0), RES 10 − 8 = 2, long SKU 4, ATT 5 = alert
-        expect(mine).toEqual([v.out.sku, v.t0.sku, v.res.sku, v.long.sku, v.atT.sku]);
-        for (const excluded of [v.grl, v.hist, v.inactiveVariant, v.inactiveProductVariant]) expect(skus).not.toContain(excluded.sku);
-        for (const b of s.bulk.all) expect(skus).not.toContain(b.sku);
+        await expect(async () => {
+          const skus = await lowStockSkus(page, {}, 200);
+          const mine = [...new Set(skus.filter((sku) => sku.startsWith(s.skuPrefix)))];
+          // available: OUT 0, T0 0 (threshold 0), RES 10 − 8 = 2, long SKU 4, ATT 5 = alert
+          expect(mine).toEqual([v.out.sku, v.t0.sku, v.res.sku, v.long.sku, v.atT.sku]);
+          for (const excluded of [v.grl, v.hist, v.inactiveVariant, v.inactiveProductVariant]) expect(skus).not.toContain(excluded.sku);
+          for (const b of s.bulk.all) expect(skus).not.toContain(b.sku);
+        }).toPass({ intervals: [1_000], timeout: 90_000 });
       });
 
       test('AC-12 a row shows SKU, product, label and its figures; reserved stock reduces available (10 / 8 / alert 5)', W, async ({ page }) => {
