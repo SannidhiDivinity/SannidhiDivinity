@@ -8,17 +8,16 @@ import { messages } from '../../src/lib/i18n/messages/en';
 import { COPY } from '../../tests/fixtures/admin-catalogue';
 import { HIDDEN_CATEGORY, KUMKUM, KUTHU_VILAKKU, SUB_CATEGORIES, TOP_LEVEL_CATEGORIES } from '../../tests/fixtures/catalogue';
 import { storageStatePath } from '../../tests/fixtures/users';
-import { categoryIdFromTree, expectAccessDenied, paths, productIdFromList } from '../helpers/admin-catalogue';
+import { categoryIdFromTree, expectAccessDenied, paths, productIdFromList, productListNames } from '../helpers/admin-catalogue';
 import { rupees } from '../helpers/catalogue';
 
 const c = messages.adminCatalogue;
 const BRASS_A_TO_Z = ['Brass Agal Vilakku', 'Brass Ganesha Idol', 'Brass Kuthu Vilakku', 'Brass Panchapatra Set', 'Brass Pooja Bell'];
 const FORBIDDEN_BUTTONS = /^(Save|Create|Activate|Deactivate|Upload|Hide|Move|Edit|Make|Remove|Replace|Add)\b/;
 
-/** The product links of the list, in DOM order (one link per card / row, Part B §3). */
+/** The product links of the list, in DOM order (one link per card / row, Part B §3; "Add product" excluded). */
 async function productNames(page: Page): Promise<string[]> {
-  const links = page.getByRole('main').locator('a[href^="/admin/catalogue/products/"]');
-  return (await links.allTextContents()).map((t) => t.trim()).filter((t, i, a) => t && a.indexOf(t) === i);
+  return productListNames(page.getByRole('main'));
 }
 
 /** The card or table row holding a product link. */

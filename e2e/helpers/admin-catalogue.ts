@@ -3,7 +3,7 @@
 // (tests/unit/ci/smoke-tags.test.ts, 03a block). They seed, read or write the LOCAL database through the owner
 // connection (DB_URL, host-guarded to 127.0.0.1/localhost), or capture / replay server-action requests.
 // Everything else here is hosted-safe: GET-only page reads as the fixed fixture users.
-import { expect, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test';
+import { expect, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page, type Request } from '@playwright/test';
 import pg from 'pg';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { seedAdminScenario, type AdminScenario } from '../../tests/fixtures/admin-catalogue';
@@ -56,6 +56,20 @@ export function contextAs(browser: Browser, principal: Principal): Promise<Brows
 export async function expectAccessDenied(page: Page, status: number | undefined) {
   expect(status).toBe(403);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(messages.accessDenied.title);
+}
+
+/**
+ * Names of the product rows/cards in `scope` (normally main), in DOM order, de-duplicated. Only links to a product
+ * detail page (`/admin/catalogue/products/<uuid>`) count, so the "Add product" link (`…/products/new`) and any
+ * per-row sub-page links are never mistaken for list entries.
+ */
+export async function productListNames(scope: Locator): Promise<string[]> {
+  const detail = new RegExp(`^/admin/catalogue/products/${UUID.source}$`);
+  const links = await scope
+    .locator('a[href^="/admin/catalogue/products/"]')
+    .evaluateAll((els) => els.map((a) => ({ href: a.getAttribute('href') ?? '', text: (a.textContent ?? '').trim() })));
+  const names = links.filter((l) => detail.test(l.href) && l.text).map((l) => l.text);
+  return names.filter((t, i, a) => a.indexOf(t) === i);
 }
 
 /** Product id from the products list (GET /admin/catalogue?q=…): the href of the row link named `name`. */
@@ -183,6 +197,30 @@ export async function captureAction(page: Page, trigger: () => Promise<void>, op
     await page.unroute('**/*', handler);
   }
   return captured!;
+}
+
+/**
+ * Multipart part for a server-action form field. Next/React `encodeReply` sends FormData fields as `<n>_<field>`
+ * (e.g. `1_quantity`); a plain `<field>` is accepted too.
+ */
+function actionFieldPattern(field: string): RegExp {
+  return new RegExp(`(name="(?:\\d+_)?${field}"\\r\\n\\r\\n)([^\\r]*)`);
+}
+
+/** Value of a server-action form field in a captured multipart body, or undefined when absent. */
+export function actionFieldValue(body: Buffer | string, field: string): string | undefined {
+  return actionFieldPattern(field).exec(typeof body === 'string' ? body : body.toString('utf8'))?.[2];
+}
+
+/**
+ * Rewrites one server-action form field in a captured multipart body. Throws when the field is absent or (with
+ * `from`) holds another value, so a crafted replay can never silently re-send the original request.
+ */
+export function setActionField(body: string, field: string, value: string, from?: string): string {
+  const current = actionFieldValue(body, field);
+  if (current === undefined) throw new Error(`server-action body has no field "${field}"`);
+  if (from !== undefined && current !== from) throw new Error(`field "${field}" is "${current}", expected "${from}"`);
+  return body.replace(actionFieldPattern(field), (_m, head: string) => `${head}${value}`);
 }
 
 /**

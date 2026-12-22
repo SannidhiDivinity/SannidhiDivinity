@@ -4,7 +4,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { COPY, SA_EMAIL, type AdminScenario } from '../../tests/fixtures/admin-catalogue';
-import { actionErrorCode, auditCount, captureAction, contextAs, paths, replayAction, seedScenario, sql } from '../helpers/admin-catalogue';
+import { actionErrorCode, auditCount, captureAction, contextAs, paths, replayAction, seedScenario, setActionField, sql } from '../helpers/admin-catalogue';
 import { rupees } from '../helpers/catalogue';
 
 const W = { tag: ['@writes'] };
@@ -161,7 +161,7 @@ test('AC-34 a malformed expectedUpdatedAt is VALIDATION_FAILED and changes nothi
     await p.getByLabel(COPY.price, { exact: true }).fill('250');
     const captured = await captureAction(p, () => p.getByRole('button', { name: COPY.saveChanges }).click(), { abort: true });
     const res = await replayAction(p.request, captured, (body) =>
-      body.replace(/(name="expectedUpdatedAt"\r\n\r\n)[^\r]*/, '$1not-a-time'),
+      setActionField(body, 'expectedUpdatedAt', 'not-a-time'),
     );
     expect(actionErrorCode(res.text)).toBe('VALIDATION_FAILED');
     expect(await priceOf(v.id)).toBe(v.pricePaise);

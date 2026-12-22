@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { COPY, SCENARIO, type AdminScenario } from '../../tests/fixtures/admin-catalogue';
 import { storageStatePath } from '../../tests/fixtures/users';
-import { auditRows, paths, seedScenario, sql, UUID } from '../helpers/admin-catalogue';
+import { auditRows, paths, productListNames, seedScenario, sql, UUID } from '../helpers/admin-catalogue';
 
 const W = { tag: ['@writes'] };
 const c = messages.adminCatalogue;
@@ -37,15 +37,15 @@ test.describe('AC-5 paging (step 15)', () => {
     await page.goto(`${paths.products}?q=${encodeURIComponent(s.pagingQ)}`);
     const main = page.getByRole('main');
     await expect(main).toContainText(COPY.showing(1, 25, SCENARIO.pagingCount, 'products'));
-    const names = async () => (await main.locator('a[href^="/admin/catalogue/products/"]').allTextContents()).map((t) => t.trim()).filter(Boolean);
-    const page1 = [...new Set(await names())];
+    const names = () => productListNames(main);
+    const page1 = await names();
     expect(page1).toEqual(s.products.paging.slice(0, 25).map((p) => p.name));
     const next = page.getByRole('navigation', { name: 'Pagination' }).locator('a[href*="page=2"]').first();
     await expect(next).toBeVisible();
     await page.goto((await next.getAttribute('href')) ?? '');
     await expect(page).toHaveURL(/[?&]page=2\b/);
     await expect(main).toContainText(COPY.showing(26, 26, SCENARIO.pagingCount, 'products'));
-    expect([...new Set(await names())]).toEqual([s.products.paging[25].name]);
+    expect(await names()).toEqual([s.products.paging[25].name]);
   });
 
   test('AC-5 a page beyond the last renders the last page (Part B §1)', W, async ({ page }) => {

@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { COPY, type AdminScenario } from '../../tests/fixtures/admin-catalogue';
 import { storageStatePath } from '../../tests/fixtures/users';
-import { captureAction, contextAs, paths, seedScenario, sql, UUID } from '../helpers/admin-catalogue';
+import { actionFieldValue, captureAction, contextAs, paths, seedScenario, sql, UUID } from '../helpers/admin-catalogue';
 import { chooseImage, fixtureImage, objectStatus, runtimeImages, storageNames, uploadProductImage } from '../helpers/admin-images';
 
 const W = { tag: ['@writes'] };
@@ -101,7 +101,7 @@ test.describe('AC-15 upload (real signed upload)', () => {
     await page.goto(paths.images(p.id));
     const first = await captureAction(page, () => uploadProductImage(page, fixtureImage('ok-1200x900.png'), 'E2E first'), { match: 'idempotencyKey' });
     const second = await captureAction(page, () => uploadProductImage(page, fixtureImage('ok-1000x1000.webp'), 'E2E second'), { match: 'idempotencyKey' });
-    const key = (b: Buffer) => /name="idempotencyKey"\r\n\r\n([^\r]+)/.exec(b.toString('utf8'))?.[1];
+    const key = (b: Buffer) => actionFieldValue(b, 'idempotencyKey');
     expect(key(first.body)).toBeTruthy();
     expect(key(second.body)).not.toBe(key(first.body));
     expect((await imagesOf(p.id)).map((r) => r.alt_text).sort()).toEqual(['E2E first', 'E2E second']);

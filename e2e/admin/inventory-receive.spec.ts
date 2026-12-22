@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { COPY, SCENARIO, type AdminScenario, type SeedVariant } from '../../tests/fixtures/admin-catalogue';
 import { storageStatePath } from '../../tests/fixtures/users';
-import { captureAction, movementsOf, paths, replayAction, seedScenario, sql } from '../helpers/admin-catalogue';
+import { captureAction, movementsOf, paths, replayAction, seedScenario, setActionField, sql } from '../helpers/admin-catalogue';
 
 const W = { tag: ['@writes'] };
 
@@ -133,7 +133,7 @@ test.describe('as store_admin', () => {
     const dialog = await review(page, v, 3);
     const first = await captureAction(page, () => dialog.getByRole('button', { name: COPY.addToStock }).click());
     await expect(page.getByRole('heading', { name: COPY.stockReceived })).toBeVisible();
-    const res = await replayAction(page.request, first, (body) => body.replace(/(name="quantity"\r\n\r\n)3/, '$17'));
+    const res = await replayAction(page.request, first, (body) => setActionField(body, 'quantity', '7', '3'));
     expect(res.text).toContain('IDEMPOTENCY_CONFLICT');
     expect(await movementsOf(v.id)).toHaveLength(1);
     expect(await onHand(v.id)).toBe(3);
@@ -185,7 +185,7 @@ test.describe('as store_admin', () => {
     await fillReceive(page, '5', 'E2E crafted');
     const dialog = await review(page, v, 5);
     const action = await captureAction(page, () => dialog.getByRole('button', { name: COPY.addToStock }).click(), { abort: true });
-    const res = await replayAction(page.request, action, (body) => body.replace(/(name="quantity"\r\n\r\n)5/, '$1100001'));
+    const res = await replayAction(page.request, action, (body) => setActionField(body, 'quantity', '100001', '5'));
     expect(res.text).toMatch(/"quantity"/);
     expect(res.text).toMatch(/VALIDATION_FAILED|INVALID_QUANTITY/);
     expect(await movementsOf(v.id)).toEqual([]);
