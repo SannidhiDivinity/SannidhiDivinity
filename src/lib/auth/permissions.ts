@@ -55,3 +55,14 @@ export function visibleSections(roles: readonly StaffRole[]): AdminPageSection[]
 export function sectionPath(section: AdminPageSection): string {
   return section === 'dashboard' ? '/admin' : `/admin/${section}`;
 }
+
+/**
+ * Who may run each admin write (server actions; 03a FR-3, C12, C16). A separate map from SECTION_ROLES: a page
+ * section can be readable by a role that may not write in it (IO reads the catalogue, writes only stock).
+ */
+export const ACTION_ROLES = {
+  'write.catalogue': ['store_admin'],
+  'write.stock': ['store_admin', 'inventory_operator'],
+} as const satisfies Record<string, readonly StaffRole[]>;
+
+export type AdminAction = keyof typeof ACTION_ROLES;

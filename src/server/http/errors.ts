@@ -14,7 +14,17 @@ export type ErrorCode =
   | 'INTERNAL'
   | 'CONFLICT'
   | 'CATEGORY_DEPTH'
+  | AdminCatalogueErrorCode
   | StockErrorCode;
+
+/** 03a admin action codes (spec Part A §3, C5). */
+export type AdminCatalogueErrorCode =
+  | 'SLUG_TAKEN'
+  | 'SKU_TAKEN'
+  | 'SKU_LOCKED'
+  | 'PRODUCT_NEEDS_ACTIVE_VARIANT'
+  | 'IMAGE_LIMIT'
+  | 'IMAGE_INVALID';
 
 /** Stock function errors (02 migration 2): 409 with the same code and the affected variant ids. */
 export type StockErrorCode = 'INSUFFICIENT_STOCK' | 'VARIANT_UNAVAILABLE' | 'RELEASE_EXCEEDS_RESERVED' | 'IDEMPOTENCY_CONFLICT';
@@ -126,4 +136,64 @@ export function isPostgrestLike(e: unknown): e is PostgrestLikeError {
   if (typeof e !== 'object' || e === null || e instanceof AppError) return false;
   const o = e as Record<string, unknown>;
   return typeof o.code === 'string' && typeof o.message === 'string' && ('details' in o || 'hint' in o);
+}
+
+// ----- 03a admin actions (spec Part A §3 errors table, FR-11, C5, C18) -----
+// Checked BEFORE fromPostgrest by the admin action mapper (toActionError) and the admin services. The 02
+// /api/v1 mapping above is unchanged (any catalogue 23505 there stays CONFLICT).
+
+const adminCopy = messages.adminCatalogue.errors;
+
+function fieldError(code: string, status: number, message: string, field: string, fieldMessage = message): AppError {
+  return new AppError(code, status, message, { fieldErrors: { [field]: [fieldMessage] } });
+}
+
+const ADMIN_CONSTRAINTS: Record<string, () => AppError> = {
+  categories_slug_key: () => fieldError('SLUG_TAKEN', 409, adminCopy.slugTakenCategory, 'slug'),
+  products_slug_key: () => fieldError('SLUG_TAKEN', 409, adminCopy.slugTakenProduct, 'slug'),
+  product_variants_sku_key: () => fieldError('SKU_TAKEN', 409, adminCopy.skuTaken, 'sku'),
+  product_variants_price_le_mrp: () =>
+    fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'mrp', adminCopy.priceAboveMrp),
+  product_variants_price_paise_check: () =>
+    fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'price', adminCopy.priceRange),
+};
+
+const inventoryCopy = messages.adminInventory.errors;
+
+const ADMIN_P0001: Record<string, () => AppError> = {
+  NEW_ROW_INACTIVE: () => new AppError('VALIDATION_FAILED', 400, adminCopy.newRowInactive),
+  PRODUCT_NEEDS_ACTIVE_VARIANT: () => new AppError('PRODUCT_NEEDS_ACTIVE_VARIANT', 409, adminCopy.productNeedsActiveVariant),
+  SKU_LOCKED: () => fieldError('SKU_LOCKED', 409, adminCopy.skuLocked, 'sku'),
+  IMAGE_LIMIT: () => fieldError('IMAGE_LIMIT', 409, adminCopy.imageLimit, 'file'),
+  IMAGE_PATH_MISMATCH: () => new AppError('VALIDATION_FAILED', 400, adminCopy.imagePathMismatch),
+  INVALID_IMAGE_ORDER: () => new AppError('VALIDATION_FAILED', 400, adminCopy.imageOrderChanged),
+  STALE_WRITE: () => new AppError('CONFLICT', 409, adminCopy.imageOrderChanged),
+  CATEGORY_DEPTH: () => fieldError('CATEGORY_DEPTH', 400, adminCopy.categoryDepth, 'parentId'),
+  INVALID_QUANTITY: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'quantity', inventoryCopy.quantity),
+  INVALID_REASON: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'note', inventoryCopy.note),
+  INVALID_REFERENCE: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'reference', inventoryCopy.reference),
+};
+
+/** The §3 admin mapping only (constraint names, P0001 messages, 22023); null when the shared mapping applies. */
+export function fromAdminCatalogueError(err: PostgrestLikeError): AppError | null {
+  const code = err.code ?? '';
+  const message = err.message ?? '';
+  if (code === '23505' || code === '23514') {
+    const name = constraintName(message);
+    const make = name !== null && Object.hasOwn(ADMIN_CONSTRAINTS, name) ? ADMIN_CONSTRAINTS[name] : undefined;
+    return make ? make() : null;
+  }
+  if (code === 'P0001') {
+    const make = Object.hasOwn(ADMIN_P0001, message) ? ADMIN_P0001[message] : undefined;
+    return make ? make() : null;
+  }
+  if (code === '22023') {
+    return fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'q', adminCopy.queryLength);
+  }
+  return null;
+}
+
+/** Admin services: a database error → AppError (§3 table first, then the shared mapping; unknown → INTERNAL). */
+export function fromAdminPostgrest(err: PostgrestLikeError): AppError {
+  return fromAdminCatalogueError(err) ?? fromPostgrest(err);
 }

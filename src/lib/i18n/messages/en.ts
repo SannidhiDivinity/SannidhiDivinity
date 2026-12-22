@@ -349,6 +349,37 @@ export const messages = {
       categoryDepth: 'Categories can only be two levels deep.',
     },
   },
+  // 03a admin catalogue (spec Part B §0–§12; AC text first). Error copy is keyed by code (Part A §3, C5).
+  adminCatalogue: {
+    errors: {
+      slugTakenCategory: 'Another category already uses this web address.',
+      slugTakenProduct: 'Another product already uses this web address. Try adding a size or material, like brass-diya-small.',
+      skuTaken: 'Another variant already uses this SKU.',
+      skuLocked: "SKU can't change after stock has been received.",
+      priceAboveMrp: "Price can't be more than the MRP.",
+      priceRange: 'Price must be more than ₹0.',
+      newRowInactive: 'New items start inactive. Save it first, then activate it.',
+      productNeedsActiveVariant: 'Add and activate a variant first, then activate the product.',
+      imageLimit: 'This product already has 8 images. Hide one to add another.',
+      imagePathMismatch: "This image doesn't belong to this item. Upload it again.",
+      imageOrderChanged: "The image order was changed by someone else. We've loaded the latest order. Try your move again.",
+      conflict: "We've loaded the latest version. Check it, then try again.",
+      categoryDepth: "Sub-categories can't have their own sub-categories. Choose a top-level category.",
+      queryLength: 'Search text must be 2 to 100 characters.',
+      saveFailed: "We couldn't save your changes. Please try again.",
+    },
+    history: {
+      system: 'System',
+      formerStaff: 'Former staff member',
+    },
+  },
+  adminInventory: {
+    errors: {
+      quantity: 'Enter a whole number from 1 to 100,000.',
+      note: 'Add a note of at least 3 characters, like the invoice number.',
+      reference: 'Use letters, numbers and . _ : - only, up to 100 characters.',
+    },
+  },
   // Error messages returned by /api/v1/** in { error: { code, message } } (spec §5.1).
   api: {
     errors: {
