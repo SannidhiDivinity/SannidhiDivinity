@@ -65,4 +65,11 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-21 | Prices are tax-inclusive ("Inclusive of all taxes"); low-stock default 5 | Raja | 02 |
 | 2026-12-21 | Raw catalogue tables readable only by catalogue staff (store_admin, inventory_operator) and service_role; anon has no table grant, other signed-in users see 0 rows; public reads only via the definer read functions | Review finding: the anon key exposed low_stock_threshold and staff UUIDs through PostgREST; Raja approved the fix | 02 |
 | 2026-12-22 | Migrations grant API-role privileges explicitly; never rely on Supabase default privileges (revoke all, then grant per role per object; default privileges in public revoked so local/CI fail closed like hosted dev) | Hosted dev applies no default privileges: service_role had no grant on 7 tables, breaking scripts, fixtures and nightly; CI's defaults hid it | 03 (hotfix) |
+| 2026-12-22 | No cash on delivery at launch; online payment only | Raja: refused parcels cost shipping both ways and perishables can't be resold | 05 |
+| 2026-12-22 | Stock held 15 min during checkout; a requested priest held 24 h; both admin-configurable | Raja | 05/06 |
+| 2026-12-22 | Priest booking advance is a percentage of the fee, default 25%, admin-configurable | Raja; fits small and large poojas | 06 |
+| 2026-12-22 | Customer declines the offered alternative priest → full refund, no fee | Raja: the cancellation started on the store's side | 06 |
+| 2026-12-22 | Delivery area at launch is Chennai only (flowers included); delivery areas are admin-configurable data, not code. Exact pincode list still open for the 05 spec | Raja | 05 |
+| 2026-12-22 | Notifications email only at launch; SMS (needs DLT registration) and WhatsApp later | Raja | 05/06/07 |
+| 2026-12-22 | Wishlist and star ratings out of the first release | Raja | later |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |
