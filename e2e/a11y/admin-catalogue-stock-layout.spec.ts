@@ -6,7 +6,8 @@
 //   * hosted-safe (untagged): GET-only visits as the fixed fixture SA / IO on the 02 fixture catalogue (stockScreens
 //     in e2e/helpers/admin-stock-a11y.ts), measured at 360 px (the mobile-360 project; skipped on desktop).
 //   * @writes: a seeded scenario — a 500-row preview, the 200-character note / 40-character SKU history, targets
-//     inside the preview and inside both confirm dialogs, and the seeded Tamil product / label (A11Y-18).
+//     inside the preview and inside both confirm dialogs, and the seeded Tamil product / label on adjust, history
+//     and low stock (A11Y-18; the bulk price preview is out of its scope, Part B amendment 2026-12-22).
 // Builder contracts (Part B):
 //   * at 360 × 740: documentElement.scrollWidth ≤ 360; nothing in <main> is wider than its box unless that box
 //     scrolls or clips itself; the inventory sub-nav (2 links), the catalogue sub-nav (SA: 3 links) and the variant
@@ -239,7 +240,7 @@ test.describe('seeded layouts as store_admin @writes', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('A11Y-18 Tamil product name and label carry lang="ta" and wrap on adjust, history, low stock and the preview', W, async ({ page }) => {
+  test('A11Y-18 Tamil product name and label carry lang="ta" and wrap on adjust, history and low stock', W, async ({ page }) => {
     const check = async (label: string, min: number) => {
       const r = await tamilValuesTagged(main(page));
       expect(r.untagged, `${label}: Tamil text outside lang="ta"`).toEqual([]);
@@ -260,9 +261,7 @@ test.describe('seeded layouts as store_admin @writes', () => {
     }
     expect(found, 'a low-stock page lists RES').toBe(true);
     await check('low stock (Tamil product name)', 1);
-
-    await page.goto(`${paths.prices}?category=${s.bulkCategory.id}&mode=percent&direction=up&value=10`);
-    const r = await tamilValuesTagged(main(page));
-    expect(r.untagged, 'preview: Tamil text outside lang="ta"').toEqual([]);
+    // The bulk price preview is out of A11Y-18's scope (spec Part B §8.3 / A11Y-18 amendment, review 2026-12-22):
+    // it shows English names plus SKU only, so a Tamil check there would pass vacuously.
   });
 });

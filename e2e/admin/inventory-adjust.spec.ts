@@ -484,7 +484,7 @@ test.describe('step 23 variants list and receive page (Part B §9, P6, AC-37)', 
       await expect.poll(async () => (await adjusts(v.id)).length).toBe(1);
     });
 
-    test('Part B §9 / §3 at 360 px: Edit and the toggle above; Receive full width, then Adjust + History side by side (each half the line, ≥ 44 × 48), no sideways scroll', W, async ({ page }) => {
+    test('Part B §9 / §3 at 360 px: Edit and the toggle above; Receive full width, then Adjust + History side by side (each half the line minus the 8 px gap, ≥ 44 × 48), no sideways scroll', W, async ({ page }) => {
       const v = s.variants.grl;
       const product = productOf(v);
       await page.setViewportSize({ width: 360, height: 740 });
@@ -499,11 +499,11 @@ test.describe('step 23 variants list and receive page (Part B §9, P6, AC-37)', 
       expect(adjust.y, 'Adjust below Receive').toBeGreaterThanOrEqual(receive.y + receive.height - 1);
       expect(Math.abs(adjust.y - history.y), 'Adjust and History on one line').toBeLessThanOrEqual(2);
       expect(history.x).toBeGreaterThan(adjust.x);
-      // "Half width" = each takes half of the Receive line, less at most one 16 px gap; never under A11Y-14's 44 px.
-      // Part B §3's "≥ 156 px at 360" assumes the full 328 px content width; inside the 03a variants card (p-4 +
-      // border, kept by §9) a half is 143 px (CI 2860e02), so the geometric rule is pinned here (designer note in plan).
+      // Part B §3 as amended (review, 2026-12-22): each link is half of the action line minus the 8 px gap (143 px
+      // inside the 03a variants card at 360), the two within 1 px of each other, never below A11Y-14's 44 × 48.
+      // The Receive link spans the full action line, so (Receive − 8) / 2 is the half; 1 px allows sub-pixel rounding.
       for (const [name, b] of [['Adjust', adjust], ['History', history]] as const) {
-        expect(b.width, `${name} is half the row`).toBeGreaterThanOrEqual((receive.width - 16) / 2);
+        expect(b.width, `${name} is half the line minus the gap`).toBeGreaterThanOrEqual((receive.width - 8) / 2 - 1);
         expect(b.width, `${name} width (A11Y-14)`).toBeGreaterThanOrEqual(44);
         expect(b.height, `${name} height`).toBeGreaterThanOrEqual(48);
       }
