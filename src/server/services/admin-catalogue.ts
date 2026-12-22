@@ -181,7 +181,7 @@ function toVariant(r: Row): AdminVariant {
   };
 }
 
-function toImage(r: Row): AdminImage {
+export function toImage(r: Row): AdminImage {
   return {
     id: str(r.id),
     storagePath: str(r.storage_path),
@@ -639,7 +639,7 @@ export async function productHistory(db: Db, productId: string, page: number): P
   return { items: await toHistory(db, rows), total: count ?? rows.length };
 }
 
-/** C15: a category's last `limit` entries, newest first (UI label "Recent changes"). SA only (RLS). */
+/** C15: a category's last `limit` entries, newest first (shown on the category page). SA only (RLS). */
 export async function categoryHistory(db: Db, categoryId: string, limit = 10): Promise<HistoryEntry[]> {
   const id = assertId(categoryId);
   const { data, error } = await loose(db)

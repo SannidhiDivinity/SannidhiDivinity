@@ -3,7 +3,8 @@
 //   re-read: same values → replayed, other values → IDEMPOTENCY_CONFLICT.
 // - updateWithToken: optimistic concurrency. The token is the `updated_at` string exactly as PostgREST returned
 //   it, sent verbatim to `.eq('updated_at', …)` so Postgres compares it as timestamptz (never through Date,
-//   never as text). 0 rows → re-read: the row already holds the submitted values → replayed, else CONFLICT.
+//   never as text). 0 rows → re-read: the row already holds the submitted values (`replayKeys`; a computed
+//   field such as a shown image's new sort_order is left out) → replayed, else CONFLICT.
 // Both take the caller's user-scoped client (FR-1): RLS and the catalogue triggers decide every write.
 import 'server-only';
 import { z } from 'zod';
@@ -132,6 +133,7 @@ export async function updateWithToken(
   patch: Row,
   expectedUpdatedAt: string,
   toCurrent: ConflictCurrent,
+  replayKeys: readonly string[] = Object.keys(patch),
 ): Promise<{ row: Row; replayed: boolean }> {
   const token = assertToken(expectedUpdatedAt);
   const rowId = assertId(id);
@@ -145,7 +147,7 @@ export async function updateWithToken(
   if (current.error) throw fromAdminPostgrest(current.error);
   if (!current.data) throw notFound();
   const { updater, ...row } = current.data as Row & { updater?: { email?: unknown } | null };
-  if (holds(row, patch)) return { row, replayed: true };
+  if (holds(row, patch, replayKeys)) return { row, replayed: true };
   const email = updater && typeof updater.email === 'string' && updater.email ? updater.email : null;
   throw new AppError('CONFLICT', 409, messages.adminCatalogue.errors.conflict, {
     current: toCurrent(row),
