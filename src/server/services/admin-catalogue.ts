@@ -126,6 +126,9 @@ export type HistoryEntry = {
   actor: string;
   sku: string | null;
   changes: HistoryChange[];
+  /** 03b AC-23: the bulk price batch (`details.batch_id`, uuid-checked); toHistory always sets it (uuid or null).
+   *  Optional so 03a HistoryEntry literals stay valid. */
+  batchId?: string | null;
 };
 
 // ---------------------------------------------------------------- row mapping
@@ -595,9 +598,18 @@ type AuditRow = {
   action: string;
   entity_type: string;
   entity_id: string | null;
-  details: { changes?: Record<string, { old?: unknown; new?: unknown }>; source?: unknown; sku?: unknown } | null;
+  details: {
+    changes?: Record<string, { old?: unknown; new?: unknown }>;
+    source?: unknown;
+    sku?: unknown;
+    batch_id?: unknown;
+  } | null;
   created_at: string;
 };
+
+// The form bulk_price_apply writes (gen_random_uuid / a client UUID v4, lower case).
+const BATCH_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const batchIdOf = (v: unknown): string | null => (typeof v === 'string' && BATCH_ID_RE.test(v) ? v : null);
 
 const AUDIT_SELECT = 'id, actor_id, action, entity_type, entity_id, details, created_at';
 
@@ -637,6 +649,7 @@ async function toHistory(db: Db, rows: AuditRow[]): Promise<HistoryEntry[]> {
       actor,
       sku: r.entity_type === 'product_variants' && typeof r.details?.sku === 'string' ? r.details.sku : null,
       changes: list,
+      batchId: batchIdOf(r.details?.batch_id),
     };
   });
 }

@@ -1,6 +1,7 @@
 'use client';
 // AuditList (03a spec Part A AC-14; Part B §8): newest-first history entries with who, when (Asia/Kolkata) and
 // one line per change. The arrow is decorative; screen readers hear "changed to".
+// 03b AC-23 / Part B §9: a bulk price entry adds the history.batchLine (ref = first 8 chars, ink-600).
 import Link from 'next/link';
 import { formatIstDateTime } from '@/lib/catalogue/ist-time';
 import { messages } from '@/lib/i18n/messages/en';
@@ -65,6 +66,12 @@ export function AuditList({ entries, error, retryHref }: { entries: HistoryEntry
             <time dateTime={entry.createdAt}>{formatIstDateTime(entry.createdAt)}</time>
             <span>{entry.actor}</span>
           </p>
+          {entry.batchId ? (
+            <p className="text-small text-ink-600">
+              {t.batchLine('')}
+              <code className="font-mono">{entry.batchId.slice(0, 8)}</code>
+            </p>
+          ) : null}
           <ul className="flex flex-col gap-0.5 text-body text-ink-900">
             {entry.changes.map((change, i) => (
               <ChangeLine key={`${change.field}-${i}`} change={change} entry={entry} />

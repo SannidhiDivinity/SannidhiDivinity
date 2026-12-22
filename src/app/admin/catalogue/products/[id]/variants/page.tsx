@@ -1,6 +1,7 @@
 // Variants list /admin/catalogue/products/<id>/variants (03a spec Part A AC-10, AC-13, AC-37(b); Part B §5; D3).
 // One table in display order: Part B §5 columns from 1024 px, a card per row below (A11Y-2; the table box uses
 // display: contents there). store_admin: edit, receive and the toggle; inventory_operator: figures and receive.
+// 03b Part B §9: SA's Edit and toggle sit above the stock links (receive · adjust · history, `from=product`, §3 layout).
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -8,6 +9,7 @@ import { ProductPageHeader } from '@/components/admin/catalogue/product-page-hea
 import { StatusBadge } from '@/components/admin/catalogue/status-badge';
 import { stockStatusOf, VariantStockFigures } from '@/components/admin/catalogue/variant-stock-figures';
 import { VariantToggle } from '@/components/admin/catalogue/variant-toggle';
+import { StockRowLinks } from '@/components/admin/inventory/stock-row-links';
 import { PriceTag } from '@/components/catalogue/price-tag';
 import { StockBadge } from '@/components/catalogue/stock-badge';
 import { buttonBase, buttonVariants } from '@/components/ui/button';
@@ -135,25 +137,23 @@ export default async function ProductVariantsPage({ params }: Props) {
                         <StatusBadge active={v.isActive} />
                       </td>
                       <td className={cell}>
-                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap lg:flex-col lg:items-start">
+                        <div className="flex flex-col gap-2 lg:items-start">
                           {canEdit ? (
-                            <Link href={`${base}/variants/${v.id}`} aria-label={t.variant.editName(v.sku)} data-variant-edit={v.id} className={action}>
-                              {t.variant.edit}
-                            </Link>
+                            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap lg:flex-col lg:items-start">
+                              <Link href={`${base}/variants/${v.id}`} aria-label={t.variant.editName(v.sku)} data-variant-edit={v.id} className={action}>
+                                {t.variant.edit}
+                              </Link>
+                              <VariantToggle
+                                productId={id}
+                                variantId={v.id}
+                                sku={v.sku}
+                                isActive={v.isActive}
+                                updatedAt={v.updatedAt}
+                                isLastActiveVariant={v.isLastActiveVariant}
+                              />
+                            </div>
                           ) : null}
-                          <Link href={`/admin/inventory/variants/${v.id}/receive?from=product`} aria-label={t.variant.receiveName(v.sku)} className={action}>
-                            {t.variant.receive}
-                          </Link>
-                          {canEdit ? (
-                            <VariantToggle
-                              productId={id}
-                              variantId={v.id}
-                              sku={v.sku}
-                              isActive={v.isActive}
-                              updatedAt={v.updatedAt}
-                              isLastActiveVariant={v.isLastActiveVariant}
-                            />
-                          ) : null}
+                          <StockRowLinks variantId={v.id} sku={v.sku} from="product" />
                         </div>
                       </td>
                     </tr>
