@@ -18,9 +18,9 @@ import {
   VISIBLE_PRODUCT_COUNT,
 } from '../../tests/fixtures/catalogue';
 import { stateFor } from '../helpers/auth';
+import { expectPublicCache } from '../helpers/catalogue';
 
 const API = '/api/v1/catalogue';
-const CACHE = 'public, s-maxage=60, stale-while-revalidate=300';
 const CARD_KEYS = ['category', 'discountPercent', 'id', 'image', 'mrpPaise', 'name', 'nameTa', 'pricePaise', 'slug', 'stockStatus', 'variantCount'];
 const CATEGORY_KEYS = ['children', 'id', 'imageUrl', 'name', 'nameTa', 'productCount', 'slug'];
 const DETAIL_KEYS = ['breadcrumb', 'defaultVariantId', 'description', 'id', 'images', 'name', 'nameTa', 'slug', 'specifications', 'variants'];
@@ -47,7 +47,7 @@ test.beforeEach(() => {
 
 async function okJson<T>(res: APIResponse): Promise<T> {
   expect(res.status(), res.url()).toBe(200);
-  expect(res.headers()['cache-control']).toBe(CACHE);
+  expectPublicCache(res);
   const text = await res.text();
   expect(text, 'AC-13 no stock numbers in API JSON').not.toMatch(STOCK_KEYS);
   return JSON.parse(text) as T;

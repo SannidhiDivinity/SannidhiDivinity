@@ -9,7 +9,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
-import { API, CACHE, STOCK_FIELD, c, expectOneH1, expectOutOfScopeAbsent, randomSlug } from '../helpers/catalogue';
+import { API, STOCK_FIELD, c, expectOneH1, expectOutOfScopeAbsent, expectPublicCache, randomSlug } from '../helpers/catalogue';
 
 const SMOKE = { tag: '@smoke' };
 const SMOKE_PAGES = ['/', '/sign-in'];
@@ -239,7 +239,7 @@ test.describe('smoke: storefront catalogue', () => {
   test('AC-14 GET /api/v1/catalogue/categories: { data: [] } shape, CDN-cacheable', SMOKE, async ({ request }) => {
     const res = await request.get(`${API}/categories`);
     expect(res.status()).toBe(200);
-    expect(res.headers()['cache-control']).toBe(CACHE);
+    expectPublicCache(res);
     const body = (await res.json()) as { data: Record<string, unknown>[] };
     expect(Array.isArray(body.data)).toBe(true);
     for (const cat of body.data) {
@@ -250,7 +250,7 @@ test.describe('smoke: storefront catalogue', () => {
   test('AC-14 GET /api/v1/catalogue/products: { data, meta } shape, CDN-cacheable', SMOKE, async ({ request }) => {
     const res = await request.get(`${API}/products`);
     expect(res.status()).toBe(200);
-    expect(res.headers()['cache-control']).toBe(CACHE);
+    expectPublicCache(res);
     const body = (await res.json()) as { data: Record<string, unknown>[]; meta: Record<string, unknown> };
     expect(Object.keys(body.meta).sort()).toEqual(['facets', 'page', 'pageSize', 'total', 'totalPages']);
     for (const p of body.data) {
@@ -263,7 +263,7 @@ test.describe('smoke: storefront catalogue', () => {
     test.skip(!product, 'the target catalogue has no visible products');
     const res = await request.get(`${API}/products/${product!.slug}`);
     expect(res.status()).toBe(200);
-    expect(res.headers()['cache-control']).toBe(CACHE);
+    expectPublicCache(res);
     const body = (await res.json()) as { data: Record<string, unknown> };
     expect(Object.keys(body.data).sort()).toEqual(['breadcrumb', 'defaultVariantId', 'description', 'id', 'images', 'name', 'nameTa', 'slug', 'specifications', 'variants']);
   });
