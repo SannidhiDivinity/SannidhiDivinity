@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { CloseIcon, MenuIcon } from '@/components/ui/icons';
 import { messages } from '@/lib/i18n/messages/en';
 import { MainNav } from './main-nav';
+import type { NavItem } from './nav-items';
 
 /**
  * "Menu" button + full-height drawer (< 1024 px). Native modal <dialog>: focus is trapped, the page
  * behind is inert, Escape closes it, and focus returns to the Menu button.
  */
-export function MainNavDrawer({ currentPath }: { currentPath?: string }) {
+export function MainNavDrawer({ currentPath, items }: { currentPath?: string; items: NavItem[] }) {
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -55,7 +56,7 @@ export function MainNavDrawer({ currentPath }: { currentPath?: string }) {
             <CloseIcon />
           </button>
         </div>
-        <MainNav layout="stacked" currentPath={currentPath} />
+        <MainNav layout="stacked" currentPath={currentPath} items={items} />
       </dialog>
     </>
   );

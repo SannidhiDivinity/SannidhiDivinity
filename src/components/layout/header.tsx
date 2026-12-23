@@ -6,6 +6,7 @@ import { AnnouncementBar } from './announcement-bar';
 import { BrandLink } from './brand-mark';
 import { MainNav } from './main-nav';
 import { MainNavDrawer } from './main-nav-drawer';
+import { mainNavItems, NO_OFFERINGS, type NavItem } from './nav-items';
 import { SearchBox } from './search-box';
 
 type HeaderProps = {
@@ -15,6 +16,8 @@ type HeaderProps = {
   account?: { email: string; isStaff: boolean } | null;
   /** Current search on /shop, shown in the search field (Part B §6). */
   searchQuery?: string;
+  /** Main nav items decided on the server (SiteHeader). Absent on client error pages: no kit or pooja links. */
+  navItems?: NavItem[];
 };
 
 /**
@@ -24,7 +27,8 @@ type HeaderProps = {
  * Server pages use SiteHeader, which resolves the signed-in state; the client error page renders the
  * minimal signed-out form (Part B §9).
  */
-export function Header({ currentPath, account, searchQuery = '' }: HeaderProps) {
+export function Header({ currentPath, account, searchQuery = '', navItems }: HeaderProps) {
+  const items = navItems ?? mainNavItems(NO_OFFERINGS);
   return (
     <header className="bg-ivory-50">
       <AnnouncementBar />
@@ -50,12 +54,12 @@ export function Header({ currentPath, account, searchQuery = '' }: HeaderProps) 
               <span>{messages.header.signIn}</span>
             </Link>
           )}
-          <MainNavDrawer currentPath={currentPath} />
+          <MainNavDrawer currentPath={currentPath} items={items} />
         </div>
       </div>
       <div className="hidden border-y border-line-soft lg:block">
         <div className="mx-auto max-w-content px-2 py-1">
-          <MainNav layout="inline" currentPath={currentPath} />
+          <MainNav layout="inline" currentPath={currentPath} items={items} />
         </div>
       </div>
     </header>

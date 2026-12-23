@@ -529,7 +529,7 @@ export async function updatePooja(db: Db, id: string, input: PoojaInput, expecte
   return { pooja: toPooja(res.row), replayed: res.replayed };
 }
 
-/** AC-2: no prerequisite (a pooja without kits shows "Kits coming soon"). */
+/** AC-2: no prerequisite (a pooja without kits is still listed on the shop, with its no-kits line). */
 export async function setPoojaActive(db: Db, id: string, active: boolean, expectedUpdatedAt: string): Promise<{ pooja: AdminPooja; replayed: boolean }> {
   const res = await updateWithToken(db, 'poojas', id, { is_active: active }, expectedUpdatedAt, poojaCurrent);
   return { pooja: toPooja(res.row), replayed: res.replayed };

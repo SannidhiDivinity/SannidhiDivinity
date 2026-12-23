@@ -10,12 +10,15 @@ import { buttonBase, buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { KitRail } from '@/components/kits/kit-rail';
 import { AlertIcon, ArrowRightIcon, CalendarIcon, DeepamIcon, KitIcon, LotusIcon, TruckIcon } from '@/components/ui/icons';
 import { Kolam } from '@/components/layout/decor';
 import { messages } from '@/lib/i18n/messages/en';
 import { cn } from '@/lib/cn';
 import type { CategoryDto, ProductCardDto } from '@/lib/validation/catalogue';
+import type { KitCardDto, OfferingsDto } from '@/lib/validation/kits';
 import { getCategoryTreeForRequest, listNewArrivals } from '@/server/services/catalogue';
+import { getOfferingsForRequest, listKitRail } from '@/server/services/catalogue-kits';
 import { createPublicClient } from '@/server/supabase/public';
 
 export const metadata: Metadata = {
@@ -32,21 +35,38 @@ const TRUST: Array<{ label: string; Icon: ComponentType<SVGProps<SVGSVGElement>>
 const c = messages.catalogue;
 const o = c.home.offerings;
 
-const OFFERINGS: Array<{ title: string; text: string; Icon: ComponentType<SVGProps<SVGSVGElement>>; action: ReactNode }> = [
-  {
-    title: o.shopTitle,
-    text: o.shopText,
-    Icon: LotusIcon,
-    action: (
-      <Link href="/shop" className={cn(buttonBase, buttonVariants.secondary)}>
-        {o.shopCta}
-        <ArrowRightIcon width={20} height={20} />
-      </Link>
-    ),
-  },
-  { title: o.kitsTitle, text: o.kitsText, Icon: KitIcon, action: <Badge>{messages.common.comingSoon}</Badge> },
-  { title: o.priestTitle, text: o.priestText, Icon: CalendarIcon, action: <Badge>{messages.common.comingSoon}</Badge> },
-];
+type Offering = { title: string; text: string; Icon: ComponentType<SVGProps<SVGSVGElement>>; action: ReactNode };
+
+/** Offerings cards (mockup). "Pooja Kits" links only when a kit is visible (04a AC-20); Prohithar waits for 06. */
+function offeringCards(offerings: OfferingsDto): Offering[] {
+  return [
+    {
+      title: o.shopTitle,
+      text: o.shopText,
+      Icon: LotusIcon,
+      action: (
+        <Link href="/shop" className={cn(buttonBase, buttonVariants.secondary)}>
+          {o.shopCta}
+          <ArrowRightIcon width={20} height={20} />
+        </Link>
+      ),
+    },
+    {
+      title: o.kitsTitle,
+      text: o.kitsText,
+      Icon: KitIcon,
+      action: offerings.hasKits ? (
+        <Link href="/kits" className={cn(buttonBase, buttonVariants.secondary)}>
+          {messages.kits.exploreKits}
+          <ArrowRightIcon width={20} height={20} />
+        </Link>
+      ) : (
+        <Badge>{messages.common.comingSoon}</Badge>
+      ),
+    },
+    { title: o.priestTitle, text: o.priestText, Icon: CalendarIcon, action: <Badge>{messages.common.comingSoon}</Badge> },
+  ];
+}
 
 type Catalogue = { categories: CategoryDto[]; arrivals: ProductCardDto[] } | null;
 
@@ -60,8 +80,26 @@ async function loadCatalogue(): Promise<Catalogue> {
   }
 }
 
+/** Home kit rail (04a Part B §3): read only when a kit is visible; a failure hides the rail, not the page. */
+async function loadKitRail(offerings: OfferingsDto): Promise<KitCardDto[]> {
+  if (!offerings.hasKits) return [];
+  try {
+    return await listKitRail(createPublicClient(), 4);
+  } catch (e) {
+    const code = typeof e === 'object' && e !== null && typeof (e as { code?: unknown }).code === 'string' ? (e as { code: string }).code : 'unknown';
+    console.error(`[home] kit rail unavailable, not shown code=${code}`);
+    return [];
+  }
+}
+
+async function loadKits(): Promise<{ offerings: OfferingsDto; rail: KitCardDto[] }> {
+  const offerings = await getOfferingsForRequest();
+  return { offerings, rail: await loadKitRail(offerings) };
+}
+
 export default async function HomePage() {
-  const catalogue = await loadCatalogue();
+  const [catalogue, kits] = await Promise.all([loadCatalogue(), loadKits()]);
+  const rail = <KitRail kits={kits.rail} />;
   return (
     <>
       <SiteHeader currentPath="/" />
@@ -99,13 +137,13 @@ export default async function HomePage() {
           </ul>
         </section>
 
-        {/* Offerings (mockup): Kits and Prohithar are not shipped, so they carry a badge and no link. */}
+        {/* Offerings (mockup): Prohithar is not shipped, and Kits only links once a kit is visible; otherwise a badge, no link. */}
         <section aria-labelledby="offerings-title" className="mx-auto w-full max-w-content px-4 pb-10 sm:px-6">
           <SectionTitle id="offerings-title" className="mb-6">
             {o.title}
           </SectionTitle>
           <ul className="grid gap-4 sm:grid-cols-3">
-            {OFFERINGS.map(({ title, text, Icon, action }) => (
+            {offeringCards(kits.offerings).map(({ title, text, Icon, action }) => (
               <li key={title}>
                 <Card className="flex h-full flex-col items-center gap-3 text-center">
                   <span aria-hidden="true" className="flex size-16 items-center justify-center rounded-full bg-ivory-50 text-gold-500">
@@ -121,12 +159,15 @@ export default async function HomePage() {
         </section>
 
         {catalogue === null ? (
-          <div className="mx-auto w-full max-w-content px-4 pb-12 sm:px-6">
-            <p role="status" className="flex items-center gap-2 rounded-card bg-ivory-100 p-4 text-ink-900">
-              <AlertIcon width={20} height={20} className="shrink-0 text-error" />
-              <span>{c.home.loadError}</span>
-            </p>
-          </div>
+          <>
+            <div className="mx-auto w-full max-w-content px-4 pb-12 sm:px-6">
+              <p role="status" className="flex items-center gap-2 rounded-card bg-ivory-100 p-4 text-ink-900">
+                <AlertIcon width={20} height={20} className="shrink-0 text-error" />
+                <span>{c.home.loadError}</span>
+              </p>
+            </div>
+            {rail}
+          </>
         ) : (
           <>
             {catalogue.categories.length > 0 ? (
@@ -142,6 +183,8 @@ export default async function HomePage() {
                 </Link>
               </section>
             ) : null}
+
+            {rail}
 
             {catalogue.arrivals.length > 0 ? (
               <section aria-labelledby="new-arrivals-title" className="mx-auto flex w-full max-w-content flex-col gap-4 px-4 pb-12 sm:px-6">

@@ -1,6 +1,6 @@
 'use client';
 // Pooja "Shop status" (04a spec Part A AC-2; Part B §12 ActivationPanel-lite, §15): StatusBadge and the activate /
-// deactivate button through a ConfirmDialog. No prerequisite: a pooja without kits says "Kits coming soon" on the shop.
+// deactivate button through a ConfirmDialog. No prerequisite: a pooja without kits is still listed on the shop (with its no-kits line).
 // The kit counts come from the page's admin read (null when they could not be read).
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { setPoojaActiveAction } from '@/app/admin/kits/actions';
