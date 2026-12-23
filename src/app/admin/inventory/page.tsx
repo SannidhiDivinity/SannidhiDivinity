@@ -1,12 +1,15 @@
 // Inventory list /admin/inventory (03a spec Part A AC-21, AC-39, C9, C18; Part B §10). requireRole('inventory')
 // first (store_admin, inventory_operator). GET form: q, stock and page live in the URL; invalid values are dropped.
-// A failed list read renders the error state, never a throw.
+// A failed list read renders the error state, never a throw. 03b: inventory sub-nav with the low-stock count, and
+// per-row Adjust / History links (Part B §3).
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import { AdminPagination } from '@/components/admin/admin-pagination';
 import { BusyRegion, FilterFormSync } from '@/components/admin/catalogue/busy-region';
 import { StatusBadge } from '@/components/admin/catalogue/status-badge';
+import { InventorySubnav } from '@/components/admin/inventory/inventory-subnav';
+import { StockRowLinks } from '@/components/admin/inventory/stock-row-links';
 import { stockStatusOf, VariantStockFigures } from '@/components/admin/catalogue/variant-stock-figures';
 import { StockBadge } from '@/components/catalogue/stock-badge';
 import { buttonBase, buttonVariants } from '@/components/ui/button';
@@ -19,7 +22,7 @@ import { messages } from '@/lib/i18n/messages/en';
 import type { StockListQuery } from '@/lib/validation/admin-catalogue';
 import { cn } from '@/lib/cn';
 import { adminPageTitle, requireRole } from '@/server/auth/session';
-import { searchVariantsForStock, STOCK_PAGE_SIZE, type StockRow } from '@/server/services/stock';
+import { lowStockCounts, searchVariantsForStock, STOCK_PAGE_SIZE, type StockRow } from '@/server/services/stock';
 import type { Db } from '@/server/supabase/server';
 
 const t = messages.adminInventory;
@@ -99,13 +102,7 @@ function VariantRow({ row }: { row: StockRow }) {
         </span>
       </td>
       <td className={cell}>
-        <Link
-          href={`/admin/inventory/variants/${row.variantId}/receive`}
-          aria-label={c.variant.receiveName(row.sku)}
-          className={cn(buttonBase, buttonVariants.secondary, 'min-h-12 whitespace-nowrap max-sm:w-full')}
-        >
-          {c.variant.receive}
-        </Link>
+        <StockRowLinks variantId={row.variantId} sku={row.sku} from="inventory" />
       </td>
     </tr>
   );
@@ -117,12 +114,10 @@ export default async function AdminInventoryPage(props?: unknown) {
   const { searchParams } = (props ?? {}) as { searchParams?: Promise<AdminSearchParams> };
   const state = parseStockListParams((await searchParams) ?? {});
 
-  let list: ListResult | null = null;
-  try {
-    list = await loadList(supabase, state);
-  } catch {
-    list = null;
-  }
+  // The list and the sub-nav count (03b FR-2) are read together; either failing leaves the other in place.
+  const [listRes, countRes] = await Promise.allSettled([loadList(supabase, state), lowStockCounts(supabase)]);
+  const list: ListResult | null = listRes.status === 'fulfilled' ? listRes.value : null;
+  const lowCount = countRes.status === 'fulfilled' ? countRes.value.out + countRes.value.low : null;
 
   const totalPages = list ? Math.max(1, Math.ceil(list.total / STOCK_PAGE_SIZE)) : 1;
   const from = list && list.total > 0 ? (list.page - 1) * STOCK_PAGE_SIZE + 1 : 0;
@@ -131,6 +126,7 @@ export default async function AdminInventoryPage(props?: unknown) {
   return (
     <div className="flex flex-col gap-6">
       <AdminPageHeader title={messages.admin.sections.inventory}>
+        <InventorySubnav current="all" lowCount={lowCount} />
         <p className="text-body text-ink-600">{t.intro}</p>
       </AdminPageHeader>
 

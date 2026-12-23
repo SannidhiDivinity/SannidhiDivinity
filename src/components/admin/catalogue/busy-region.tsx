@@ -5,7 +5,7 @@
 // navigate client-side inside a transition, so the busy state lasts exactly as long as the navigation. Without JS
 // the form (method=get, action) and the links work unchanged.
 // FilterFormSync keeps the (uncontrolled) filter fields equal to the URL state after a client-side navigation
-// (Back/Forward, "Clear filters", pagination), so a typed search term never outlives the list it described.
+// (Back/Forward, the clear-filters link, pagination), so a typed search term never outlives the list it described.
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useTransition, type ReactNode } from 'react';
 import { messages } from '@/lib/i18n/messages/en';

@@ -57,7 +57,7 @@ export default async function AdminCategoriesPage() {
   return (
     <div className="flex flex-col gap-6">
       <AdminPageHeader title={messages.admin.sections.catalogue} action={canEdit ? addCategory : undefined} />
-      <CatalogueSubnav current="categories" />
+      <CatalogueSubnav current="categories" showBulkPrices={canEdit} />
       {canEdit ? null : <ViewOnlyBanner />}
       {tree === null ? (
         <EmptyState title={t.list.errorTitle} text={t.list.errorText} />

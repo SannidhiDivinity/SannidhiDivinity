@@ -203,14 +203,14 @@ isOneToOne: false
                   ]
                 },"stock_movements": {
                   Row: {
-                    "actor_id": string | null,"created_at": string,"id": string,"idempotency_key": string | null,"movement_type": Database["public"]['Enums']["stock_movement_type"],"on_hand_after": number,"on_hand_delta": number,"quantity": number,"reason": string | null,"reference": string | null,"reserved_after": number,"reserved_delta": number,"updated_at": string,"variant_id": string
+                    "actor_id": string | null,"created_at": string,"id": string,"idempotency_key": string | null,"movement_type": Database["public"]['Enums']["stock_movement_type"],"on_hand_after": number,"on_hand_delta": number,"quantity": number,"reason": string | null,"reason_code": string | null,"reference": string | null,"reserved_after": number,"reserved_delta": number,"updated_at": string,"variant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id"?: string | null,"created_at"?: string,"id"?: string,"idempotency_key"?: string | null,"movement_type": Database["public"]['Enums']["stock_movement_type"],"on_hand_after": number,"on_hand_delta": number,"quantity": number,"reason"?: string | null,"reference"?: string | null,"reserved_after": number,"reserved_delta": number,"updated_at"?: string,"variant_id": string
+                    "actor_id"?: string | null,"created_at"?: string,"id"?: string,"idempotency_key"?: string | null,"movement_type": Database["public"]['Enums']["stock_movement_type"],"on_hand_after": number,"on_hand_delta": number,"quantity": number,"reason"?: string | null,"reason_code"?: string | null,"reference"?: string | null,"reserved_after": number,"reserved_delta": number,"updated_at"?: string,"variant_id": string
                   }
                   Update: {
-                    "actor_id"?: string | null,"created_at"?: string,"id"?: string,"idempotency_key"?: string | null,"movement_type"?: Database["public"]['Enums']["stock_movement_type"],"on_hand_after"?: number,"on_hand_delta"?: number,"quantity"?: number,"reason"?: string | null,"reference"?: string | null,"reserved_after"?: number,"reserved_delta"?: number,"updated_at"?: string,"variant_id"?: string
+                    "actor_id"?: string | null,"created_at"?: string,"id"?: string,"idempotency_key"?: string | null,"movement_type"?: Database["public"]['Enums']["stock_movement_type"],"on_hand_after"?: number,"on_hand_delta"?: number,"quantity"?: number,"reason"?: string | null,"reason_code"?: string | null,"reference"?: string | null,"reserved_after"?: number,"reserved_delta"?: number,"updated_at"?: string,"variant_id"?: string
                   }
                   Relationships: [
                     {
@@ -227,14 +227,39 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "admin_products":
+            "adjust_stock":
+{ Args: { "p_delta": number,"p_expected_on_hand": number,"p_idempotency_key": string,"p_note": string,"p_reason_code": string,"p_variant_id": string }; Returns: {
+              "available": number,"on_hand": number,"on_hand_delta": number,"replayed": boolean,"reserved": number,"variant_id": string
+            }[]
+                           },
+"admin_low_stock":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_status"?: Database["public"]['Enums']["stock_status"] }; Returns: {
+              "available": number,"label": string,"label_ta": string,"low_count": number,"low_stock_threshold": number,"on_hand": number,"out_count": number,"product_id": string,"product_name": string,"product_name_ta": string,"reserved": number,"sku": string,"stock_status": Database["public"]['Enums']["stock_status"],"total_count": number,"variant_id": string
+            }[]
+                           },
+"admin_products":
 { Args: { "p_active"?: boolean,"p_category_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_q"?: string,"p_stock"?: Database["public"]['Enums']["stock_status"] }; Returns: {
               "active_variant_count": number,"category_id": string,"category_name": string,"category_visible": boolean,"image_path": string,"is_active": boolean,"max_price_paise": number,"min_price_paise": number,"out_of_stock_variant_count": number,"product_id": string,"product_name": string,"product_name_ta": string,"product_slug": string,"stock_status": Database["public"]['Enums']["stock_status"],"total_count": number,"updated_at": string,"variant_count": number
+            }[]
+                           },
+"admin_stock_history":
+{ Args: { "p_from"?: string,"p_limit"?: number,"p_offset"?: number,"p_to"?: string,"p_types"?: (Database["public"]['Enums']["stock_movement_type"])[],"p_variant_id": string }; Returns: {
+              "actor_email": string,"actor_kind": string,"created_at": string,"movement_id": string,"movement_type": Database["public"]['Enums']["stock_movement_type"],"note": string,"on_hand_after": number,"on_hand_delta": number,"quantity": number,"reason_code": string,"reference": string,"reserved_after": number,"reserved_delta": number,"total_count": number
             }[]
                            },
 "admin_stock_variants":
 { Args: { "p_limit"?: number,"p_offset"?: number,"p_q"?: string,"p_stock"?: Database["public"]['Enums']["stock_status"] }; Returns: {
               "available": number,"label": string,"label_ta": string,"low_stock_threshold": number,"on_hand": number,"product_id": string,"product_is_active": boolean,"product_name": string,"product_name_ta": string,"reserved": number,"sku": string,"stock_status": Database["public"]['Enums']["stock_status"],"total_count": number,"variant_id": string,"variant_is_active": boolean
+            }[]
+                           },
+"bulk_price_apply":
+{ Args: { "p_apply_to_mrp": boolean,"p_batch_id": string,"p_expected_mrp_paise": (number)[],"p_expected_price_paise": (number)[],"p_mode": string,"p_value": number,"p_variant_ids": (string)[] }; Returns: {
+              "changed": boolean,"new_mrp_paise": number,"new_price_paise": number,"old_mrp_paise": number,"old_price_paise": number,"replayed": boolean,"sku": string,"variant_id": string
+            }[]
+                           },
+"bulk_price_preview":
+{ Args: { "p_active": boolean,"p_apply_to_mrp": boolean,"p_category_id": string,"p_mode": string,"p_q": string,"p_value": number }; Returns: {
+              "changed": boolean,"error_code": string,"label": string,"new_mrp_paise": number,"new_price_paise": number,"old_mrp_paise": number,"old_price_paise": number,"product_id": string,"product_name": string,"sku": string,"total_count": number,"variant_id": string,"variant_is_active": boolean
             }[]
                            },
 "catalogue_category_counts":
@@ -304,7 +329,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "staff_role": "store_admin"|"inventory_operator"|"fulfilment_operator"|"priest_coordinator"|"prohithar","stock_movement_type": "receive"|"reserve"|"release","stock_status": "in_stock"|"low_stock"|"out_of_stock"
+            "staff_role": "store_admin"|"inventory_operator"|"fulfilment_operator"|"priest_coordinator"|"prohithar","stock_movement_type": "receive"|"reserve"|"release"|"adjust","stock_status": "in_stock"|"low_stock"|"out_of_stock"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -424,7 +449,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "staff_role": ["store_admin", "inventory_operator", "fulfilment_operator", "priest_coordinator", "prohithar"],"stock_movement_type": ["receive", "reserve", "release"],"stock_status": ["in_stock", "low_stock", "out_of_stock"]
+            "staff_role": ["store_admin", "inventory_operator", "fulfilment_operator", "priest_coordinator", "prohithar"],"stock_movement_type": ["receive", "reserve", "release", "adjust"],"stock_status": ["in_stock", "low_stock", "out_of_stock"]
           }
         }
 } as const

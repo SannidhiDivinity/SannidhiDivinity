@@ -11,6 +11,18 @@ const grepInvert = envGrepInvert ? new RegExp(envGrepInvert) : undefined;
 // after the parallel projects. A project's grepInvert replaces the top-level one, so merge the env filter in.
 const LOCAL_ONLY = '@local-only';
 const parallelGrepInvert = new RegExp(envGrepInvert ? `${LOCAL_ONLY}|(?:${envGrepInvert})` : LOCAL_ONLY);
+// Sharded runs (CI: --shard=k/n). Playwright never shards dependency projects: a shard holding one `exclusive`
+// test re-runs all of mobile-360 and desktop. So when sharded, `exclusive` becomes a teardown of the parallel
+// projects (it still starts only after both finish in that shard) and runs only in the last shard: every test
+// runs exactly once. Teardown projects ignore CLI --grep/--grep-invert, so those are refused with --shard
+// (hosted runs filter with E2E_GREP_INVERT, which the projects honour). Unsharded runs are unchanged.
+const argv = process.argv;
+const shardArg = argv.flatMap((a, i) => (a === '--shard' ? [argv[i + 1]] : a.startsWith('--shard=') ? [a.slice(8)] : []))[0];
+if (shardArg && argv.some((a) => /^(--grep|--grep-invert|-g)(=|$)/.test(a))) {
+  throw new Error('playwright.config.ts: --shard cannot be combined with CLI --grep/--grep-invert; use E2E_GREP_INVERT.');
+}
+const [shardCurrent, shardTotal] = (shardArg ?? '1/1').split('/').map(Number);
+const shardedProject = <T extends object>(p: T) => (shardArg ? { ...p, teardown: 'exclusive' } : p);
 
 export default defineConfig({
   testDir: './e2e',
@@ -42,7 +54,7 @@ export default defineConfig({
     launchOptions: executablePath ? { executablePath } : undefined,
   },
   projects: [
-    {
+    shardedProject({
       name: 'mobile-360',
       use: {
         ...devices['Desktop Chrome'],
@@ -51,18 +63,19 @@ export default defineConfig({
         isMobile: false,
       },
       grepInvert: parallelGrepInvert,
-    },
-    {
+    }),
+    shardedProject({
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
       grepInvert: parallelGrepInvert,
-    },
+    }),
     {
       name: 'exclusive',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
-      grep: new RegExp(LOCAL_ONLY),
+      // (?!) never matches: `exclusive` is empty in all but the last shard.
+      grep: shardCurrent === shardTotal ? new RegExp(LOCAL_ONLY) : /(?!)/,
       grepInvert,
-      dependencies: ['mobile-360', 'desktop'],
+      dependencies: shardArg ? [] : ['mobile-360', 'desktop'],
       // One worker: nothing else may hold or grant store_admin while these run.
       workers: 1,
       fullyParallel: false,

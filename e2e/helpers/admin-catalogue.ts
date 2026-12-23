@@ -7,6 +7,14 @@ import { expect, request as apiRequest, type APIRequestContext, type Browser, ty
 import pg from 'pg';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { seedAdminScenario, type AdminScenario } from '../../tests/fixtures/admin-catalogue';
+import {
+  SA_EMAIL as STOCK_SA_EMAIL,
+  seedBulkTooMany as seedBulkTooManyFixture,
+  seedStockScenario as seedStockScenarioFixture,
+  type BulkTooMany,
+  type SeedStockOptions,
+  type StockScenario,
+} from '../../tests/fixtures/admin-stock';
 import { assertLocalDbUrl } from '../../tests/fixtures/local-db';
 import { runId } from '../../tests/fixtures/pg-local';
 import { ANON_STATE, storageStatePath, type Principal } from '../../tests/fixtures/users';
@@ -23,6 +31,18 @@ export const ADMIN_WRITE_HELPERS = [
   'captureAction',
   'replayAction',
   'deactivateCategory',
+  // 03b (spec Part C §1, §3; plan step 17): additive
+  'seedStockScenario',
+  'seedBulkTooMany',
+  'adjustViaSql',
+  'receiveViaSql',
+  'reserveViaSql',
+  'setPriceViaSql',
+  'ledgerOf',
+  'levelsOf',
+  'drift',
+  'batchAudit',
+  'lowStockRuleCounts',
 ] as const;
 
 export const paths = {
@@ -39,6 +59,11 @@ export const paths = {
   category: (id: string) => `/admin/catalogue/categories/${id}`,
   inventory: '/admin/inventory',
   receive: (variantId: string) => `/admin/inventory/variants/${variantId}/receive`,
+  // 03b
+  lowStock: '/admin/inventory/low-stock',
+  adjust: (variantId: string) => `/admin/inventory/variants/${variantId}/adjust`,
+  stockHistory: (variantId: string) => `/admin/inventory/variants/${variantId}/history`,
+  prices: '/admin/catalogue/prices',
 } as const;
 
 export const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
@@ -253,3 +278,195 @@ export function actionErrorCode(text: string): string | null {
 }
 
 export type { AdminScenario };
+
+// ------------------------------------------------------------------------------------------------------------
+// 03b stock ops / bulk prices (spec Part C §1, §3; plan step 17). WRITE helpers: ephemeral stacks only, callers
+// carry @writes. Hosted-safe helpers (no DB access) are the ones not listed in ADMIN_WRITE_HELPERS.
+// ------------------------------------------------------------------------------------------------------------
+export type { BulkTooMany, StockScenario };
+
+/** WRITE. A fresh 03b stock scenario (tests/fixtures/admin-stock.ts) under a new run id. */
+export async function seedStockScenario(opts: SeedStockOptions = {}): Promise<StockScenario> {
+  return seedStockScenarioFixture(runId(), opts);
+}
+
+/** WRITE. An inactive category with 501 variants (BULK_TOO_MANY); once per spec file. */
+export async function seedBulkTooMany(): Promise<BulkTooMany> {
+  return seedBulkTooManyFixture(runId());
+}
+
+/** One owner transaction acting as `role` with JWT claims (like tests.as() in supabase/tests/00_helpers). */
+async function asRole<T>(role: 'authenticated' | 'service_role', claims: Record<string, unknown>, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: assertLocalDbUrl(process.env.DB_URL), application_name: 'sannidhi-e2e' });
+  await client.connect();
+  try {
+    await client.query('begin');
+    await client.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
+    await client.query(`set local role ${role === 'service_role' ? 'service_role' : 'authenticated'}`);
+    const out = await fn(client);
+    await client.query('commit');
+    return out;
+  } catch (e) {
+    await client.query('rollback').catch(() => undefined);
+    throw e;
+  } finally {
+    await client.end();
+  }
+}
+
+export type Levels = { on_hand: number; reserved: number };
+
+/** WRITE. Receives stock as the database owner (another operator's receipt; AC-5, AC-15). Returns the new levels. */
+export async function receiveViaSql(variantId: string, quantity: number): Promise<Levels> {
+  const rows = await sql<Levels>(
+    `select on_hand, reserved from private.receive_stock_core($1, $2, 'E2E receipt via SQL', null, $3)`,
+    [variantId, quantity, `e2e3b-sql-${randomKey()}`],
+  );
+  return rows[0];
+}
+
+/**
+ * WRITE. Adjusts stock through public.adjust_stock as the fixture store admin (JWT claims, role authenticated), so
+ * the row is exactly what the admin action writes. `expectedOnHand` null skips the stale check (DB-only path).
+ */
+export async function adjustViaSql(
+  variantId: string,
+  delta: number,
+  reasonCode = 'count_correction',
+  note: string | null = null,
+  expectedOnHand: number | null = null,
+): Promise<Levels> {
+  const sa = await sql<{ id: string }>('select id from public.profiles where lower(email) = lower($1)', [STOCK_SA_EMAIL]);
+  if (!sa[0]) throw new Error(`adjustViaSql: no profile for ${STOCK_SA_EMAIL}`);
+  return asRole('authenticated', { sub: sa[0].id, role: 'authenticated' }, async (c) => {
+    const r = await c.query(`select on_hand, reserved from public.adjust_stock($1, $2, $3, $4, $5, $6)`, [
+      variantId,
+      delta,
+      reasonCode,
+      note,
+      expectedOnHand,
+      `admin-adjust:e2e-sql-${randomKey()}`,
+    ]);
+    return r.rows[0] as Levels;
+  });
+}
+
+/** WRITE. Reserves stock as service_role (the 05 checkout path; reserve_stock is service_role only). */
+export async function reserveViaSql(variantId: string, quantity: number): Promise<Levels> {
+  return asRole('service_role', { role: 'service_role' }, async (c) => {
+    const r = await c.query(`select on_hand, reserved from public.reserve_stock($1::jsonb, $2, $3)`, [
+      JSON.stringify([{ variant_id: variantId, quantity }]),
+      `seed:e2e3b-sql-${randomKey()}`,
+      `e2e3b-sql-${randomKey()}`,
+    ]);
+    return r.rows[0] as Levels;
+  });
+}
+
+/** WRITE. Changes a variant's price (and MRP) as the database owner: "another admin" without the UI (A11Y-11, AC-22). */
+export async function setPriceViaSql(variantId: string, pricePaise: number, mrpPaise?: number): Promise<void> {
+  await sql('update public.product_variants set price_paise = $2, mrp_paise = coalesce($3, mrp_paise) where id = $1', [
+    variantId,
+    pricePaise,
+    mrpPaise ?? null,
+  ]);
+}
+
+export type LedgerRow = {
+  movement_type: string;
+  quantity: number;
+  on_hand_delta: number;
+  reserved_delta: number;
+  on_hand_after: number;
+  reserved_after: number;
+  reason: string | null;
+  reason_code: string | null;
+  reference: string | null;
+  idempotency_key: string | null;
+  actor_id: string | null;
+  created_at: string;
+};
+
+/** WRITE (owner read). Every stock_movements row of one variant, oldest first (03b columns incl. reason_code). */
+export async function ledgerOf(variantId: string): Promise<LedgerRow[]> {
+  return sql<LedgerRow>(
+    `select movement_type::text, quantity, on_hand_delta, reserved_delta, on_hand_after, reserved_after, reason, reason_code,
+            reference, idempotency_key, actor_id, created_at::text
+       from public.stock_movements where variant_id = $1 order by created_at, id`,
+    [variantId],
+  );
+}
+
+/** WRITE (owner read). Current inventory_levels of one variant. */
+export async function levelsOf(variantId: string): Promise<Levels> {
+  const rows = await sql<Levels>('select on_hand, reserved from public.inventory_levels where variant_id = $1', [variantId]);
+  return rows[0];
+}
+
+/** WRITE (owner read). stock_ledger_drift() rows (AC-7: must be empty after every @writes stock spec). */
+export async function drift(): Promise<Record<string, unknown>[]> {
+  return sql('select * from public.stock_ledger_drift()');
+}
+
+/** WRITE (owner read). audit_log rows written by one bulk batch (details.batch_id), oldest first (AC-23). */
+export async function batchAudit(batchId: string): Promise<AuditRow[]> {
+  return sql<AuditRow>(
+    `select action, actor_id, entity_type, entity_id, details, created_at from public.audit_log
+      where details->>'batch_id' = $1 order by created_at, id`,
+    [batchId],
+  );
+}
+
+/**
+ * WRITE (owner read). The low-stock rule straight from the tables (AC-13, A11Y-20): active variants of active
+ * products with on_hand − reserved ≤ threshold; out = available ≤ 0. Global totals: @local-only callers only.
+ */
+export async function lowStockRuleCounts(): Promise<{ out: number; low: number; skus: string[] }> {
+  const rows = await sql<{ sku: string; avail: number }>(
+    `select pv.sku, il.on_hand - il.reserved as avail
+       from public.product_variants pv
+       join public.products p on p.id = pv.product_id
+       join public.inventory_levels il on il.variant_id = pv.id
+      where pv.is_active and p.is_active and il.on_hand - il.reserved <= pv.low_stock_threshold`,
+  );
+  return { out: rows.filter((r) => r.avail <= 0).length, low: rows.filter((r) => r.avail > 0).length, skus: rows.map((r) => r.sku) };
+}
+
+function randomKey(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Hosted-safe (GET). Variant id from /admin/inventory?q={SKU}: the href of the 03a "Receive stock for {SKU}" link. */
+export async function variantIdFromInventory(page: Page, sku: string): Promise<string> {
+  await page.goto(`${paths.inventory}?q=${encodeURIComponent(sku)}`);
+  const href = await page.getByRole('main').getByRole('link', { name: `Receive stock for ${sku}`, exact: true }).first().getAttribute('href');
+  const id = href?.match(new RegExp(`/admin/inventory/variants/(${UUID.source})/receive`))?.[1];
+  if (!id) throw new Error(`no receive link for ${sku} on /admin/inventory (href ${href})`);
+  return id;
+}
+
+/**
+ * Hosted-safe (GET). SKUs of the low-stock list in screen order across pages (`?page=n` links in the URL, never a
+ * submit), read from each row's "Adjust stock for {SKU}" link. Stops when a page repeats (past the last page the
+ * server renders the last page, Part B §1) or after `maxPages`.
+ */
+export async function lowStockSkus(page: Page, search: Record<string, string> = {}, maxPages = 20): Promise<string[]> {
+  const seen: string[] = [];
+  let previous = '';
+  for (let n = 1; n <= maxPages; n++) {
+    const params = new URLSearchParams({ ...search, ...(n > 1 ? { page: String(n) } : {}) });
+    const qs = params.toString();
+    await page.goto(`${paths.lowStock}${qs ? `?${qs}` : ''}`);
+    const skus = await page
+      .getByRole('main')
+      .getByRole('link', { name: /^Adjust stock for / })
+      .evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').replace(/^Adjust stock for /, '').trim()));
+    const unique = skus.filter((s, i, a) => a.indexOf(s) === i);
+    const key = unique.join('|');
+    if (unique.length === 0 || key === previous) break;
+    seen.push(...unique);
+    previous = key;
+    if (unique.length < 25) break;
+  }
+  return seen;
+}

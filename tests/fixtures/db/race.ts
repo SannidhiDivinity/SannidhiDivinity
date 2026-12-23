@@ -119,3 +119,47 @@ export const isDeadlock = (o: Outcome<unknown & Record<string, unknown>>): boole
 
 export const describeOutcome = (o: Outcome<Record<string, unknown>>): string =>
   o.ok ? 'ok' : `${o.error.code ?? '?'}:${o.error.message}`;
+
+// ---- 03b step 8 additions (stock-adjust-race, bulk-price-race); the helpers above are unchanged ----
+
+export type PairMode = 'a-held' | 'b-held' | 'together';
+export type PairCall = { client: pg.Client; sql: string; params?: unknown[] };
+export type PairResult = {
+  a: Outcome;
+  b: Outcome;
+  /** held modes: whether the second call waited on a lock while the first was open ('blocked' proves overlap). */
+  wait: 'blocked' | 'done' | 'timeout' | 'first-refused' | 'together';
+};
+
+/**
+ * Two competing calls in one of three interleavings. 'a-held': A runs inside an open transaction, B starts, the
+ * harness waits until B blocks on a lock (or finishes), then A commits (rolls back if it failed) and B is awaited.
+ * 'b-held' is the mirror image. 'together': both fire in the same tick, each in its own implicit transaction.
+ */
+export async function runPair(observer: pg.Client, a: PairCall, b: PairCall, mode: PairMode): Promise<PairResult> {
+  if (mode === 'together') {
+    const { gate, open } = barrier();
+    const pa = (async () => {
+      await gate;
+      return attempt(a.client, a.sql, a.params);
+    })();
+    const pb = (async () => {
+      await gate;
+      return attempt(b.client, b.sql, b.params);
+    })();
+    open();
+    const [ra, rb] = await Promise.all([pa, pb]);
+    return { a: ra, b: rb, wait: 'together' };
+  }
+  const [first, second] = mode === 'a-held' ? [a, b] : [b, a];
+  const secondPid = await backendPid(second.client);
+  await first.client.query('begin');
+  const firstOut = await attempt(first.client, first.sql, first.params);
+  const secondPending = attempt(second.client, second.sql, second.params);
+  const wait = firstOut.ok ? await waitForLockOrDone(observer, secondPid, secondPending) : 'first-refused';
+  await first.client.query(firstOut.ok ? 'commit' : 'rollback');
+  const secondOut = await secondPending;
+  return mode === 'a-held'
+    ? { a: firstOut, b: secondOut, wait }
+    : { a: secondOut, b: firstOut, wait };
+}

@@ -4,6 +4,10 @@
 // Contract (builder): jobs exactly changes, quality, db, e2e, perf (02), ci-result; suites gated on
 // `needs.changes.outputs.code == 'true'`; no `secrets.` anywhere in ci.yml; every suite job ends with
 // `npm run regression:summary -- --job <job>` and an `actions/upload-artifact@v4` step, both `if: always()`.
+// 03b (Raja approved 2026-12-23, decision cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp): e2e is a matrix
+// `strategy: { fail-fast: false, matrix: { shard: [1, 2, 3] } }`, timeout 15 per shard, test step
+// `npm run test:e2e -- ... --shard=${{ matrix.shard }}/3`, summary `--job e2e-${{ matrix.shard }}`, artifact
+// `evidence-ci-${{ github.run_id }}-e2e-${{ matrix.shard }}` (if: always(), 90 days). quality and db unchanged.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +35,10 @@ const needsOf = (j: Job): string[] => (Array.isArray(j.needs) ? j.needs.map(Stri
 const stepText = (s: Step): string => JSON.stringify(s);
 const indexOfStep = (name: string, pattern: RegExp): number => steps(name).findIndex((s) => pattern.test(stepText(s)));
 const SUITE_JOBS = ['quality', 'db', 'e2e'] as const;
+// 03b e2e shard matrix (Raja approved 2026-12-23, decision cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp).
+const E2E_SHARDS = [1, 2, 3];
+const E2E_SUMMARY_RUN = 'npm run regression:summary -- --job e2e-${{ matrix.shard }}';
+const E2E_ARTIFACT_NAME = 'evidence-ci-${{github.run_id}}-e2e-${{matrix.shard}}';
 
 describe('yaml-lite helper (self-check so failures below point at ci.yml, not the parser)', () => {
   it('parses nested maps, same-indent sequences, block scalars and flow lists', () => {
@@ -213,10 +221,13 @@ describe('ci.yml (spec §6.5)', () => {
     expect(run).toBeGreaterThan(build);
   });
 
+  // 03b: e2e runs as a 3-shard matrix, so its summary is per shard: `--job e2e-${{ matrix.shard }}`
+  // (Raja approved this test change, 2026-12-23, decision cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp).
   it.each(SUITE_JOBS)('AC-31 %s runs regression:summary for its job with if: always()', (name) => {
     const s = steps(name).find((x) => /npm run regression:summary -- --job/.test(String(x.run ?? '')));
     expect(s, 'summary step').toBeDefined();
-    expect(String(s?.run)).toMatch(new RegExp(`--job\\s+${name}\\b`));
+    if (name === 'e2e') expect(String(s?.run).replace(/\s+/g, ' ').trim()).toBe(E2E_SUMMARY_RUN);
+    else expect(String(s?.run)).toMatch(new RegExp(`--job\\s+${name}\\b`));
     expect(String(s?.if ?? '')).toMatch(/always\(\)/);
   });
 
@@ -225,7 +236,10 @@ describe('ci.yml (spec §6.5)', () => {
     expect(s, 'upload-artifact step').toBeDefined();
     expect(String(s?.if ?? '')).toMatch(/always\(\)/);
     const w = asObj(s?.with);
-    expect(String(w.name).replace(/\s+/g, '')).toBe(`evidence-ci-\${{github.run_id}}-${name}`);
+    // e2e: one artifact per shard (upload-artifact@v4 refuses duplicate names); quality and db unchanged.
+    // Raja approved this test change, 2026-12-23 (decision cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp).
+    const expectedName = name === 'e2e' ? E2E_ARTIFACT_NAME : `evidence-ci-\${{github.run_id}}-${name}`;
+    expect(String(w.name).replace(/\s+/g, '')).toBe(expectedName);
     const paths = String(w.path);
     expect(paths).toContain('test-results/');
     expect(paths).toContain('playwright-report/');
@@ -235,6 +249,29 @@ describe('ci.yml (spec §6.5)', () => {
     const uploadIdx = indexOfStep(name, /actions\/upload-artifact@v4/);
     expect(summaryIdx).toBeGreaterThan(-1);
     expect(summaryIdx).toBeLessThan(uploadIdx);
+  });
+
+  // 03b: e2e runs as a 3-shard matrix, each shard on its own ephemeral stack, 15 min each (timeout assertion
+  // above unchanged). Raja approved this test change, 2026-12-23
+  // (decision cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp).
+  it('AC-30 e2e is a 3-shard matrix (fail-fast false, shard [1, 2, 3]); quality and db are not', () => {
+    const strategy = asObj(job('e2e').strategy);
+    expect(strategy['fail-fast']).toBe(false);
+    expect(Object.keys(asObj(strategy.matrix))).toEqual(['shard']);
+    expect(asObj(strategy.matrix).shard).toEqual(E2E_SHARDS);
+    expect(job('quality').strategy).toBeUndefined();
+    expect(job('db').strategy).toBeUndefined();
+  });
+
+  it('AC-30 e2e runs exactly its shard of the Playwright suite (--shard=${{ matrix.shard }}/3)', () => {
+    const runs = steps('e2e').filter((s) => /npm run test:e2e|npx playwright test/.test(String(s.run ?? '')));
+    expect(runs).toHaveLength(1);
+    const cmd = String(runs[0].run).replace(/\s+/g, ' ');
+    expect(cmd).toContain('--shard=${{ matrix.shard }}/3');
+    expect(cmd.match(/--shard/g)).toHaveLength(1);
+    expect(cmd).not.toMatch(/--grep|--project|--last-failed|--only-changed/);
+    expect(String(runs[0].if ?? '')).not.toMatch(/always\(\)/);
+    expect(runs[0]['continue-on-error']).toBeUndefined();
   });
 
   it('AC-32 ci-result always runs, needs every job and fails on failure or cancellation', () => {

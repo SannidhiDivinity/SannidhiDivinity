@@ -18,6 +18,7 @@ import { LotusIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { parseProductListParams, toProductListHref, type AdminSearchParams } from '@/lib/catalogue/admin-search-params';
+import { toBulkPriceHref } from '@/lib/catalogue/bulk-price-params';
 import { catalogueImageUrl } from '@/lib/catalogue/image-url';
 import { formatPaise } from '@/lib/catalogue/money';
 import { messages } from '@/lib/i18n/messages/en';
@@ -166,7 +167,7 @@ export default async function AdminCataloguePage(props?: unknown) {
   return (
     <div className="flex flex-col gap-6">
       <AdminPageHeader title={messages.admin.sections.catalogue} action={canEdit ? addProduct : undefined} />
-      <CatalogueSubnav current="products" />
+      <CatalogueSubnav current="products" showBulkPrices={canEdit} />
       {canEdit ? null : <ViewOnlyBanner />}
 
       <form id="product-filters" method="get" action="/admin/catalogue" role="search" aria-label={l.searchLabel} className="flex flex-col gap-4 lg:grid lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-end">
@@ -235,6 +236,14 @@ export default async function AdminCataloguePage(props?: unknown) {
           <p role="status" className="text-ink-600">
             {l.showing(from, to, list.total)}
           </p>
+          {canEdit ? (
+            <Link
+              href={toBulkPriceHref({ q: state.q, category: state.category })}
+              className={cn(buttonBase, buttonVariants.ghost, 'self-start max-sm:w-full')}
+            >
+              {t.bulkPrice.fromProductsLink}
+            </Link>
+          ) : null}
           <table className="w-full border-collapse text-left max-lg:contents">
             <caption className="sr-only">{l.caption}</caption>
             <thead className="max-lg:sr-only">

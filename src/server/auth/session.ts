@@ -135,3 +135,15 @@ export async function requireActionRole(action: AdminAction): Promise<{ userId: 
   if (!roles.some((r) => allowed.includes(r))) throw new AppError('FORBIDDEN', 403, messages.api.errors.forbidden);
   return { userId: ctx.user.id, roles, supabase: ctx.supabase };
 }
+
+/**
+ * Page guard for a page that only makes sense with a write action (03b NFR-S1, AC-16: /admin/catalogue/prices).
+ * requireRole(section) first (anon → sign-in redirect, no section role → 403), then 403 unless a role in
+ * ACTION_ROLES[action] is held. Shares the request's cached staff context; never throws AppError, never calls rpc.
+ */
+export async function requirePageAction(section: AdminPageSection, action: AdminAction): Promise<StaffCtx> {
+  const ctx = await requireRole(section);
+  const allowed: readonly StaffRole[] = ACTION_ROLES[action];
+  if (!ctx.roles.some((r) => allowed.includes(r))) forbidden();
+  return ctx;
+}
