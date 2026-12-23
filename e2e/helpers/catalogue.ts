@@ -1,12 +1,26 @@
 // Shared helpers for the 02 storefront e2e specs (plan steps 13–15). Fixture-independent: this file must never
 // import tests/fixtures/catalogue.ts, because e2e/smoke/smoke.spec.ts (prod-safe @smoke) uses it too.
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type APIResponse, type Locator, type Page } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
+import { e2eTarget } from '../../tests/fixtures/users';
 
 export const c = messages.catalogue;
 export const API = '/api/v1/catalogue';
-export const CACHE = 'public, s-maxage=60, stale-while-revalidate=300';
 export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
+
+/** What the app sends on a cacheable catalogue GET (02 spec: CDN-cacheable for 60 s). */
+const APP_CACHE = 'public, s-maxage=60, stale-while-revalidate=300';
+/**
+ * What a client sees behind Vercel: its CDN consumes s-maxage and stale-while-revalidate and removes them from the
+ * response (https://vercel.com/docs/caching/cache-control-headers). Exact on purpose: `no-store`, `private`, or
+ * Vercel's default for a route that sets no header (`public, max-age=0, must-revalidate`) still fail.
+ */
+const VERCEL_CLIENT_CACHE = 'public';
+
+/** AC-14: a catalogue GET is CDN-cacheable. The app's own header is asserted in full on every local and CI run. */
+export function expectPublicCache(res: APIResponse): void {
+  expect(res.headers()['cache-control'], res.url()).toBe(e2eTarget() === 'hosted' ? VERCEL_CLIENT_CACHE : APP_CACHE);
+}
 
 /** en-IN rupees from paise, written out here (not imported from src) so the tests do not share the app's helper. */
 export function rupees(paise: number): string {

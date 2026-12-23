@@ -33,11 +33,12 @@ export default defineConfig({
   outputDir: 'test-results/e2e/artifacts',
   use: {
     baseURL,
-    trace: 'retain-on-failure',
+    // Traces record request headers, so none are kept while the bypass secret is one of them.
+    trace: bypass ? 'off' : 'retain-on-failure',
     screenshot: 'only-on-failure',
-    extraHTTPHeaders: bypass
-      ? { 'x-vercel-protection-bypass': bypass, 'x-vercel-set-bypass-cookie': 'true' }
-      : undefined,
+    // Sent on every request, so no bypass cookie is needed. Do not add x-vercel-set-bypass-cookie: Vercel answers it
+    // with its own 307 to the same URL, which hides the app's redirects and 401s from maxRedirects: 0 requests.
+    extraHTTPHeaders: bypass ? { 'x-vercel-protection-bypass': bypass } : undefined,
     launchOptions: executablePath ? { executablePath } : undefined,
   },
   projects: [
