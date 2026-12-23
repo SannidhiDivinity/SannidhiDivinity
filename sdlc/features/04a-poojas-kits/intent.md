@@ -1,5 +1,5 @@
 # Intent: Poojas and ready-made kits (04a)
-Author: Claude (planner) for Raja · Status: draft · Date: 2026-12-23
+Author: Claude (planner) for Raja · Status: approved (Raja, 2026-12-23, Q1–Q4 option (a)) · Date: 2026-12-23
 Roadmap item: 04 poojas-kits, proposed split into 04a (this) and 04b (customise and build your own) · Release: R2 · Moves product metric: share of orders that include a kit.
 Needs: schema lock and architecture lock, both free on the roadmap [Certain]. Depends on 02 and 03a, both shipped [Certain].
 
@@ -59,7 +59,7 @@ Product pages, search and prices; stock functions and their signatures; the 03a 
 - **05:** cart, checkout, reservation, GST and invoices, price freezing on order lines.
 - **Later:** saved kits and reorder (PRD KIT-09, P1); festival collections (KIT-10, P1); pre-packed kits with their own stock (sell these as a normal product today); purchase costs, unless chosen in Q2; pooja duration (06); kits in search results; ratings and wishlist.
 
-## Open questions for Raja
+## Open questions for Raja (answered 2026-12-23: option (a), the recommendation, for Q1–Q4)
 1. **Split feature 04?**
    (a) 04a now (ready-made kits), then 04b (customise, build your own) alongside or just after the cart in 05; (b) everything in 04.
    **Recommend (a).** Ready-made kits are usable sooner, and customising is designed together with the cart that must store it. *Downside:* the PRD ranks customising as P0, so R2 must not ship without 04b.
