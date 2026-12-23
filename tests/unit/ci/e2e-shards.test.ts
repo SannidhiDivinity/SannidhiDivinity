@@ -1,10 +1,10 @@
-// CI e2e shards guard (ci.yml e2e job runs `playwright test --shard=${{ matrix.shard }}/3`; plan.md
+// CI e2e shards guard (ci.yml e2e job runs `playwright test --shard=${{ matrix.shard }}/4`; plan.md
 // "builder · shard dependency fix · 2026-12-23"). Additive; Raja approved the 3-shard test change, 2026-12-23.
 // Lists the real Playwright suite (`playwright test --list --reporter=json`, no browser, no server) unsharded and
-// with --shard=1/3, 2/3, 3/3, and checks that sharding neither loses nor repeats a test:
+// with --shard=1/4 to 4/4, and checks that sharding neither loses nor repeats a test:
 //   - shard totals sum to the unsharded total;
 //   - the union of the shards equals the unsharded list, with no test in two shards and none twice in one shard;
-//   - @local-only tests (project `exclusive`, AC-21) are listed only in the last shard (3/3), and only under
+//   - @local-only tests (project `exclusive`, AC-21) are listed only in the last shard (4/4), and only under
 //     `exclusive`; mobile-360/desktop never list them in any shard;
 //   - with the hosted zero-growth exclusion (E2E_GREP_INVERT) no shard lists a @local-only test;
 //   - --shard combined with CLI --grep / --grep-invert / -g refuses to start (teardown projects ignore CLI grep,
@@ -18,7 +18,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const PLAYWRIGHT = join(ROOT, 'node_modules', '.bin', 'playwright');
-const SHARDS = 3;
+const SHARDS = 4; // 04a P10: fourth shard (Raja approved 2026-12-23 20:50 UTC, plan gate)
 const HOSTED_EXCLUSION = '@writes|@local-mail|@local-only';
 
 type Entry = { key: string; project: string; tags: string[] };
@@ -95,7 +95,7 @@ beforeAll(() => {
   }
 }, 180_000);
 
-describe('CI e2e shards (--shard=n/3): every test runs exactly once', () => {
+describe('CI e2e shards (--shard=n/4): every test runs exactly once', () => {
   it('PLAN-CI the unsharded list is non-trivial and holds @local-only tests under `exclusive`', () => {
     expect(full.length).toBeGreaterThan(100);
     expect(dupes(full.map((e) => e.key))).toEqual([]);
