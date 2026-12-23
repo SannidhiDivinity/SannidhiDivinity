@@ -250,13 +250,14 @@ create table public.kit_tiers (
   updated_at        timestamptz not null default now(),
   constraint kit_tiers_kit_slug_key unique (kit_id, slug),
   constraint kit_tiers_id_kit_key unique (id, kit_id),
-  constraint kit_tiers_pricing_shape check (
+  constraint kit_tiers_pricing_shape check (coalesce(   -- A2: a NULL result fails (a CHECK lets NULL through)
        (pricing_mode = 'fixed' and fixed_price_paise between 100 and 100000000 and fixed_price_paise % 100 = 0
         and discount_type = 'none' and discount_value = 0)
     or (pricing_mode = 'calculated' and fixed_price_paise is null and (
             (discount_type = 'none' and discount_value = 0)
          or (discount_type = 'percent' and discount_value between 10 and 9000 and discount_value % 10 = 0)
-         or (discount_type = 'amount' and discount_value between 100 and 10000000 and discount_value % 100 = 0))))
+         or (discount_type = 'amount' and discount_value between 100 and 10000000 and discount_value % 100 = 0))),
+    false))
 );
 alter table public.kits add constraint kits_default_tier_fk
   foreign key (default_tier_id, id) references public.kit_tiers (id, kit_id);
@@ -334,7 +335,7 @@ $$;
 create function private.kit_price_check(p_price bigint, p_items_total bigint, p_mrp_total bigint,
                                         p_included integer, p_limit_bp integer)
 returns text language sql immutable set search_path = '' as $$
-  select case when p_included = 0 then null
+  select case when p_included = 0 or p_price is null then null   -- A2: no price is "not priced yet", never ok
               when p_price > p_mrp_total then 'above_mrp_total'
               when p_price > p_items_total then 'above_items_total'
               when (p_items_total - p_price) * 10000 > p_limit_bp::bigint * p_items_total then 'discount_over_limit'
@@ -444,7 +445,7 @@ begin
     select a.*, private.kit_price(a.pricing_mode, a.fixed_price_paise, a.discount_type, a.discount_value, a.items) as price
     from agg a offset 0
   ), q as (
-    select ap.*, (ap.inc = 0 or ap.price < 100 or ap.price > ap.mrp) as blocked
+    select ap.*, (ap.inc = 0 or ap.price is null or ap.price < 100 or ap.price > ap.mrp) as blocked
     from ap
   )
   select q.id, q.inc, q.opt, q.items, q.mrp, q.price, greatest(q.items - q.price, 0),
@@ -498,7 +499,7 @@ begin
     elsif v_q.price_paise > v_q.mrp_total_paise then
       raise exception 'KIT_PRICE_ABOVE_MRP' using errcode = 'P0001',
         detail = jsonb_build_object('price_paise', v_q.price_paise, 'mrp_total_paise', v_q.mrp_total_paise)::text;
-    elsif v_q.price_paise < 100 then
+    elsif v_q.price_paise is null or v_q.price_paise < 100 then   -- A2: no price never passes
       raise exception 'KIT_PRICE_TOO_LOW' using errcode = 'P0001';
     end if;
   elsif old.is_active and not new.is_active
@@ -551,8 +552,9 @@ begin
           v_entity || case when not v_changes ? 'is_active' then '.updated'
                            when (v_new ->> 'is_active')::boolean then '.activated' else '.deactivated' end,
           tg_table_name, new.id,
-          jsonb_strip_nulls(jsonb_build_object('changes', v_changes, 'source', v_source, 'slug', v_new ->> 'slug',
-                                               'kit_id', v_new ->> 'kit_id')));
+          -- A2: strip only the absent top-level keys; changes keeps {old, new} even when one side is null
+          jsonb_strip_nulls(jsonb_build_object('source', v_source, 'slug', v_new ->> 'slug', 'kit_id', v_new ->> 'kit_id'))
+            || jsonb_build_object('changes', v_changes));
   return null;
 end $$;
 create trigger store_settings_audit after update on public.store_settings
@@ -686,7 +688,7 @@ begin
     raise exception 'KIT_PRICE_ABOVE_MRP' using errcode = 'P0001',
       detail = jsonb_build_object('price_paise', v_q.price_paise, 'mrp_total_paise', v_q.mrp_total_paise)::text;
   end if;
-  if v_q.included_count > 0 and v_q.price_paise < 100 then
+  if v_q.included_count > 0 and (v_q.price_paise is null or v_q.price_paise < 100) then
     raise exception 'KIT_PRICE_TOO_LOW' using errcode = 'P0001';
   end if;
 
@@ -701,14 +703,17 @@ begin
   insert into public.audit_log (actor_id, action, entity_type, entity_id, details)
   values ((select auth.uid()), case when v_found then 'kit_tier.updated' else 'kit_tier.created' end, 'kit_tiers',
           p_tier_id,
+          -- A2: strip only absent keys (lines when unchanged; a draft's null price_check); changes is added after
+          -- the strip so a field set to or from null keeps {old, new}
           jsonb_strip_nulls(jsonb_build_object(
             'source', case when (select auth.uid()) is not null then 'app'
                            else coalesce(nullif((select auth.jwt()) ->> 'role', ''), 'database') end,
-            'kit_id', p_kit_id, 'changes', v_changes,
+            'kit_id', p_kit_id,
             'lines', case when v_old_lines is distinct from v_new_lines
                           then jsonb_build_object('old', v_old_lines, 'new', v_new_lines) end,
             'quote', jsonb_build_object('price_paise', v_q.price_paise, 'items_total_paise', v_q.items_total_paise,
-                                        'mrp_total_paise', v_q.mrp_total_paise, 'price_check', v_q.price_check))));
+                                        'mrp_total_paise', v_q.mrp_total_paise, 'price_check', v_q.price_check)))
+            || jsonb_build_object('changes', v_changes));
 
   return query select t.id, t.updated_at, v_q.price_paise, v_q.items_total_paise, v_q.mrp_total_paise,
                       v_q.price_check, false
@@ -961,8 +966,8 @@ language sql stable set search_path = '' as $$
            'quantity', c.quantity,
            'price_paise', case when public.product_visible(p.id) and v.is_active then v.price_paise end,
            'image_path', (select i.storage_path::text from public.product_images i
-                          where i.product_id = p.id and i.is_active and public.product_visible(p.id)
-                          order by i.sort_order, i.id limit 1),
+                          where i.product_id = p.id and i.is_active and v.is_active and public.product_visible(p.id)
+                          order by i.sort_order, i.id limit 1),   -- A2: same visibility as slug, SKU, price (AC-24)
            'stock_status', (array['in_stock', 'low_stock', 'out_of_stock'])[
              private.kit_line_rank(v.is_active and p.is_active, il.on_hand - il.reserved, v.low_stock_threshold,
                                    c.quantity) + 1])
@@ -1053,7 +1058,7 @@ language sql stable security definer set search_path = '' as $$
               from public.poojas po where po.id = k.pooja_id and po.is_active),
     'tiers', (select jsonb_agg(jsonb_build_object(
                        'slug', t.slug, 'name', t.name, 'name_ta', t.name_ta, 'description', t.description,
-                       'is_default', t.id = k.default_tier_id, 'is_popular', t.id is not distinct from k.popular_tier_id,
+                       'is_default', t.id is not distinct from k.default_tier_id, 'is_popular', t.id is not distinct from k.popular_tier_id,
                        'price_paise', q.price_paise, 'items_total_paise', q.items_total_paise,
                        'saving_paise', q.saving_paise, 'stock_status', q.stock_status,
                        'included', private.kit_lines_json(t.id, 'included'),
@@ -1225,6 +1230,7 @@ Run on a throwaway **PostgreSQL 16.16** cluster under `/tmp` (no Docker; minimal
 - Races on two sessions (one run each, not ×20): save vs uncommitted price edit → save waited ≈ 2 s, then `PRICES_CHANGED`; save holding locks → price edit waited ≈ 1.4 s, then succeeded; kit activation vs default-tier deactivation in both orders → consistent end states, no deadlock [Certain for these runs; ×20 and `bulk_price_apply` (AC-35 d) not run].
 - Rollback: refused with kit rows present (`ROLLBACK_BLOCKED`); on an empty database it restores a schema byte-identical to the pre-migration `pg_dump --schema-only`, and the migration re-applies cleanly [Certain].
 - **Amendment A1 (architect, plan review 2026-12-23):** `kit_tier_quotes` is plpgsql with `plan_cache_mode = force_custom_plan` and computes the price once per tier. Same signature and results (3,030 saved outputs and 600 drafts compared, 0 differences; 75 assertions pass). On the 5,077-variant volume seed with 300 kits, `catalogue_kits` p95 fell from 143–287 ms to 56–93 ms (PG 16 sandbox; CI decides).
+- **Amendment A2 (architect, test-first review of pgTAP 37–45, 2026-12-23):** the SQL now matches the approved ACs where the new tests found gaps; no AC or test changed. (1) `kit_tiers_pricing_shape` is wrapped in `coalesce(…, false)` like `kit_check_pricing`: a CHECK lets NULL through, so `fixed` with no price was accepted and could be activated as `postgres` (AC-6, AC-10 (e)). Every other CHECK and guard comparison was checked for the same hole: the other CHECKs cover NOT NULL columns or say `is null or`; `kit_tier_quotes` (`blocked`), `kit_tiers_guard`, `save_kit_tier` and `kit_price_check` now treat a NULL price as out of stock, `KIT_PRICE_TOO_LOW` and status null ("not priced yet") instead of passing; `catalogue_kit.is_default` uses `is not distinct from`. Stock inputs (`on_hand`, `reserved`, `low_stock_threshold`, `is_active`, prices) are NOT NULL and every variant has an inventory row. (2) `audit_kit_change` and `save_kit_tier` strip nulls only from the top-level keys and add `changes` afterwards, so `{old: null, new: …}` and `{old: …, new: null}` keep both keys (AC-3, AC-12); `lines` is still omitted when unchanged and a draft's null `price_check` is still omitted (pinned by 39). (3) `kit_lines_json` returns a null image for an inactive variant of a visible product, the same visibility rule as slug, SKU and price (AC-24: "an item not visible on the shop"). §4.4 is unchanged (no object added or renamed). Proof on the local Supabase stack (PG 17.12): files 37–44, 19 and 05 with this §4.2 inserted pass (1,046 assertions); extra scratch checks pass (fixed → calculated audit keeps `fixed_price_paise {old: 1000, new: null}`; inactive-variant image null, red on the pre-A2 SQL); in a scratch database cloned from the stack's schema, migration then rollback gives a `pg_dump --schema-only` identical to before (only pg_dump's random `\restrict` token differs), and the migration re-applies. A1 is untouched apart from one extra `price is null` test in `blocked`.
 - Timing on 300 kits × 3 tiers × 15 lines (seed volume only, not the 5k-variant perf seed): `catalogue_kits` 33–45 ms before the merge edit (≈ 165 ms after), `catalogue_kit` ≈ 11 ms [Likely indicative only].
 - Orchestrator re-run after two merge edits (`catalogue_kits` prices every active tier; `kit_lines_json` hides SKU, price and image of items not visible on the shop): migrations + seed + the 75 assertions pass again on PG 16; an out-of-stock shown-first tier beside an in-stock tier lists the kit as in stock with the in-stock price. A second re-run covers the hand-over from an inactive default tier, the "From" rule and the byte-identical rollback. `catalogue_kits` on 300 kits × 3 tiers × 15 items now takes about 165 ms (it quotes every tier, not one per kit), against the 300 ms gate [Certain for this sandbox; CI decides].
 - Not run: pgTAP suites, `npm run test:db` / `test:e2e` / unit tests, PG 17, the Supabase CLI stack, the perf job, Storage.
