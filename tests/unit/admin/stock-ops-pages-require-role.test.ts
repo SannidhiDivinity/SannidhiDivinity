@@ -153,6 +153,19 @@ beforeEach(() => {
 
 type PageModule = { default: (props: unknown) => unknown; generateMetadata?: (props: unknown) => Promise<{ title?: unknown }> };
 const load = (spec: string): Promise<PageModule> => import(/* @vite-ignore */ spec) as Promise<PageModule>;
+/**
+ * Loads a page, THEN a component it renders, never both at once (AC-14 flake, CI 2026-12-23). The identity checks
+ * below (`e.type === LowStockCard`) need the page and the test to share one module instance. Importing both in
+ * parallel on a cold module graph asks Vite's module runner for the component under two URLs at once (the
+ * '@/…' alias from here, '/src/….tsx' from the page). If both fetches arrive before the transform is cached, each
+ * carries `invalidate: true`, and the later one resets the half-evaluated module and runs it a second time: two
+ * different LowStockCard functions, so a correctly rendered card matched 0 times. Loading in sequence leaves the
+ * module evaluated and transformed before the second request, so it resolves to the same instance.
+ */
+async function pageThen<T>(page: () => Promise<PageModule>, component: () => Promise<T>): Promise<[PageModule, T]> {
+  const mod = await page();
+  return [mod, await component()];
+}
 const props = (params: Record<string, string>, search: Record<string, string> = {}) => ({
   params: Promise.resolve(params),
   searchParams: Promise.resolve(search),
@@ -418,7 +431,7 @@ describe('AC-14 /admin "Stock to check" card (step 18)', () => {
     'AC-14 as %s: exactly one admin_low_stock call (p_status null, p_limit 1, p_offset 0) and a LowStockCard with the counts',
     async (p) => {
       state.rpcImpl = (fn) => (fn === 'admin_low_stock' ? { data: [LOW_ROW()], error: null } : { data: null, error: null });
-      const [{ default: Page }, LowStockCard] = await Promise.all([dashboard(), card()]);
+      const [{ default: Page }, LowStockCard] = await pageThen(dashboard, card);
       as(p);
       const tree = await Page(props({}));
       expect(state.rpcs).toEqual([{ fn: 'admin_low_stock', args: { p_status: null, p_limit: 1, p_offset: 0 } }]);
@@ -429,7 +442,7 @@ describe('AC-14 /admin "Stock to check" card (step 18)', () => {
   );
 
   it.each(['fulfilment_operator', 'priest_coordinator', 'prohithar'] as const)('AC-14 as %s: no low-stock rpc at all and no card', async (p) => {
-    const [{ default: Page }, LowStockCard] = await Promise.all([dashboard(), card()]);
+    const [{ default: Page }, LowStockCard] = await pageThen(dashboard, card);
     as(p);
     const tree = await Page(props({}));
     expect(state.rpcs).toEqual([]);
@@ -437,7 +450,7 @@ describe('AC-14 /admin "Stock to check" card (step 18)', () => {
   });
 
   it('AC-14 { data: null } → the card shows zero counts; the page never throws', async () => {
-    const [{ default: Page }, LowStockCard] = await Promise.all([dashboard(), card()]);
+    const [{ default: Page }, LowStockCard] = await pageThen(dashboard, card);
     as('store_admin');
     const tree = await Page(props({}));
     const cards = elements(tree).filter((e) => e.type === LowStockCard);
@@ -447,7 +460,7 @@ describe('AC-14 /admin "Stock to check" card (step 18)', () => {
 
   it('AC-14 an rpc error → the card\'s "couldn\'t check" state (counts null); the rest of the page renders', async () => {
     state.rpcImpl = () => ({ data: null, error: BOOM });
-    const [{ default: Page }, LowStockCard] = await Promise.all([dashboard(), card()]);
+    const [{ default: Page }, LowStockCard] = await pageThen(dashboard, card);
     as('inventory_operator');
     const tree = await Page(props({}));
     const cards = elements(tree).filter((e) => e.type === LowStockCard);
@@ -457,7 +470,7 @@ describe('AC-14 /admin "Stock to check" card (step 18)', () => {
   });
 
   it('Part B §7 the card sits before the 01 placeholder card, which keeps messages.admin.dashboardEmpty', async () => {
-    const [{ default: Page }, LowStockCard] = await Promise.all([dashboard(), card()]);
+    const [{ default: Page }, LowStockCard] = await pageThen(dashboard, card);
     as('store_admin');
     const tree = await Page(props({}));
     const cardAt = positionOf(tree, (n) => isValidElement(n) && n.type === LowStockCard);
@@ -473,7 +486,7 @@ describe('FR-2 /admin/inventory sub-nav count (step 18)', () => {
   it.each(['store_admin', 'inventory_operator'] as const)('AC-14 as %s: one count call (p_limit 1) and InventorySubnav lowCount = out + low', async (p) => {
     state.rpcImpl = (fn, args) =>
       fn === 'admin_low_stock' && args.p_limit === 1 ? { data: [LOW_ROW({ out_count: 2, low_count: 5 })], error: null } : { data: [], error: null };
-    const [{ default: Page }, InventorySubnav] = await Promise.all([load('@/app/admin/inventory/page'), subnav()]);
+    const [{ default: Page }, InventorySubnav] = await pageThen(() => load('@/app/admin/inventory/page'), subnav);
     as(p);
     const tree = await Page(props({}));
     const counts = lowStockCalls();
@@ -486,7 +499,7 @@ describe('FR-2 /admin/inventory sub-nav count (step 18)', () => {
 
   it('FR-2 a failed count → "Low stock" with no number (lowCount null); the list read still happens and the page renders', async () => {
     state.rpcImpl = (fn) => (fn === 'admin_low_stock' ? { data: null, error: BOOM } : { data: [], error: null });
-    const [{ default: Page }, InventorySubnav] = await Promise.all([load('@/app/admin/inventory/page'), subnav()]);
+    const [{ default: Page }, InventorySubnav] = await pageThen(() => load('@/app/admin/inventory/page'), subnav);
     as('inventory_operator');
     const tree = await Page(props({}));
     expect(state.rpcs.map((c) => c.fn)).toContain('admin_stock_variants');
@@ -496,7 +509,7 @@ describe('FR-2 /admin/inventory sub-nav count (step 18)', () => {
   });
 
   it('FR-2 { data: null } count → lowCount 0', async () => {
-    const [{ default: Page }, InventorySubnav] = await Promise.all([load('@/app/admin/inventory/page'), subnav()]);
+    const [{ default: Page }, InventorySubnav] = await pageThen(() => load('@/app/admin/inventory/page'), subnav);
     as('store_admin');
     const tree = await Page(props({}));
     const navs = elements(tree).filter((e) => e.type === InventorySubnav);
@@ -524,7 +537,7 @@ describe('AC-12 /admin/inventory/low-stock list read and sub-nav (step 18)', () 
 
   it('A11Y-20 the sub-nav on the low-stock page is current="low-stock" with lowCount = out_count + low_count (whole list)', async () => {
     state.rpcImpl = () => ({ data: [LOW_ROW({ out_count: 3, low_count: 9 })], error: null });
-    const [{ default: Page }, InventorySubnav] = await Promise.all([load('@/app/admin/inventory/low-stock/page'), subnav()]);
+    const [{ default: Page }, InventorySubnav] = await pageThen(() => load('@/app/admin/inventory/low-stock/page'), subnav);
     as('inventory_operator');
     const tree = await Page(props({}, { show: 'out' }));
     const navs = elements(tree).filter((e) => e.type === InventorySubnav);
@@ -535,7 +548,7 @@ describe('AC-12 /admin/inventory/low-stock list read and sub-nav (step 18)', () 
 
   it('FR-2 every low-stock read failing → the error state with "Low stock" and no number (lowCount null)', async () => {
     state.rpcImpl = () => ({ data: null, error: BOOM });
-    const [{ default: Page }, InventorySubnav] = await Promise.all([load('@/app/admin/inventory/low-stock/page'), subnav()]);
+    const [{ default: Page }, InventorySubnav] = await pageThen(() => load('@/app/admin/inventory/low-stock/page'), subnav);
     as('store_admin');
     const tree = await Page(props({}));
     const navs = elements(tree).filter((e) => e.type === InventorySubnav);
