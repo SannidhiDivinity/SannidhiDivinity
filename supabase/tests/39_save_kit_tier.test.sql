@@ -90,11 +90,25 @@ create function tests.p39_popular(p_kit uuid) returns uuid language sql stable s
 create function tests.p39_n(p_entity uuid, p_action text default null) returns integer
 language sql stable security definer set search_path = '' as $$
   select count(*)::int from public.audit_log a where a.entity_id = p_entity and (p_action is null or a.action = p_action) $$;
--- the only (or the n-th by insertion order) audit entry of that action for the entity
-create function tests.p39_audit(p_entity uuid, p_action text, p_nth int default 1) returns public.audit_log
+-- Audit lookups never depend on storage order: every row in this transaction has the same created_at and ctid is
+-- disk position, not write order. p39_audit returns the entry only when exactly ONE exists for (entity, action),
+-- else null (so the assertion fails). p39_mark(step) labels every audit row not labelled yet with step; called
+-- right before and right after an action, the rows labelled with the "after" step are exactly the ones that
+-- action added, and p39_step_audit returns the only one of them for (entity, action), else null.
+create table tests.p39_seen (audit_id uuid primary key, step text not null);
+create function tests.p39_audit(p_entity uuid, p_action text) returns public.audit_log
 language sql stable security definer set search_path = '' as $$
   select a.* from public.audit_log a where a.entity_id = p_entity and a.action = p_action
-  order by a.created_at, a.ctid offset p_nth - 1 limit 1 $$;
+     and (select count(*) from public.audit_log b where b.entity_id = p_entity and b.action = p_action) = 1 $$;
+create function tests.p39_mark(p_step text) returns void language sql security definer set search_path = '' as $$
+  insert into tests.p39_seen (audit_id, step)
+  select a.id, p_step from public.audit_log a where not exists (select 1 from tests.p39_seen s where s.audit_id = a.id) $$;
+create function tests.p39_step_audit(p_step text, p_entity uuid, p_action text) returns public.audit_log
+language sql stable security definer set search_path = '' as $$
+  select a.* from public.audit_log a join tests.p39_seen s on s.audit_id = a.id
+   where s.step = p_step and a.entity_id = p_entity and a.action = p_action
+     and (select count(*) from public.audit_log b join tests.p39_seen t on t.audit_id = b.id
+           where t.step = p_step and b.entity_id = p_entity and b.action = p_action) = 1 $$;
 grant execute on all functions in schema tests to anon, authenticated, service_role;
 
 -- ===== fixtures (postgres) =====
@@ -386,14 +400,16 @@ select is(tests.p39_popular(tests.p39_k(3)), tests.p39_t(40), 'AC-9 kits.popular
 select is((select a.details -> 'changes' from tests.p39_audit(tests.p39_k(3), 'kit.updated') a),
   jsonb_build_object('popular_tier_id', jsonb_build_object('old', null, 'new', tests.p39_t(40))),
   'AC-9 / AC-3 one kit.updated audit entry: popular_tier_id {old: null, new: A}, both keys present as 03a does');
+select tests.p39_mark('before AC-9 move');
 select tests.as('p39-sa');
 select is((select s.replayed from tests.p39_save(tests.p39_t(41), null, jsonb_build_array(tests.p39_l(tests.p39_v(2), 1)),
                                                  p_popular => true, p_kit => tests.p39_k(3), p_slug => 'pb') s),
   false, 'AC-9 tier B saved as Popular while A holds it');
+select tests.p39_mark('AC-9 move');
 select tests.as('postgres');
 select is(tests.p39_popular(tests.p39_k(3)), tests.p39_t(41), 'AC-9 Popular moved to B in the same save');
 select is(tests.p39_n(tests.p39_k(3), 'kit.updated'), 2, 'AC-9 exactly one more kit.updated entry for the move');
-select is((select a.details -> 'changes' from tests.p39_audit(tests.p39_k(3), 'kit.updated', 2) a),
+select is((select a.details -> 'changes' from tests.p39_step_audit('AC-9 move', tests.p39_k(3), 'kit.updated') a),
   jsonb_build_object('popular_tier_id', jsonb_build_object('old', tests.p39_t(40), 'new', tests.p39_t(41))),
   'AC-9 the move is audited {old A, new B}');
 select tests.as('p39-sa');
@@ -438,17 +454,19 @@ select is((select a.details -> 'lines' from tests.p39_audit(tests.p39_t(1), 'kit
   'AC-12 a recipe change is audited with the whole old and new recipe (removals stay visible)');
 select is((select a.details -> 'changes' from tests.p39_audit(tests.p39_t(1), 'kit_tier.updated') a), '{}'::jsonb,
   'AC-12 a recipe-only edit has changes {}');
+select tests.p39_mark('before pricing edit');
 select tests.as('p39-sa');
 select is((select s.replayed from tests.p39_save(tests.p39_t(1), now(),
              jsonb_build_array(tests.p39_l(tests.p39_v(1), 2), tests.p39_l(tests.p39_v(4), 1)), p_name => 'Standard',
              p_dtype => 'percent', p_dval => 1000) s),
   false, 'AC-12 setup: pricing edit (10 % discount)');
+select tests.p39_mark('pricing edit');
 select tests.as('postgres');
-select is((select a.details from tests.p39_audit(tests.p39_t(1), 'kit_tier.updated', 2) a) - 'quote' - 'source' - 'kit_id',
+select is((select a.details from tests.p39_step_audit('pricing edit', tests.p39_t(1), 'kit_tier.updated') a) - 'quote' - 'source' - 'kit_id',
   jsonb_build_object('changes', jsonb_build_object('discount_type', jsonb_build_object('old', 'none', 'new', 'percent'),
                                                    'discount_value', jsonb_build_object('old', 0, 'new', 1000))),
   'AC-12 a pricing edit lists only the changed fields {old, new} and no lines');
-select is((select a.details -> 'quote' from tests.p39_audit(tests.p39_t(1), 'kit_tier.updated', 2) a),
+select is((select a.details -> 'quote' from tests.p39_step_audit('pricing edit', tests.p39_t(1), 'kit_tier.updated') a),
   '{"price_paise": 25700, "items_total_paise": 28500, "mrp_total_paise": 35000, "price_check": "ok"}'::jsonb,
   'AC-12 the quote is the new figures (₹285 − 10 % = ₹256.50 → ₹257)');
 select tests.as('p39-sa');
@@ -456,8 +474,9 @@ select is((select s.replayed from tests.p39_save(tests.p39_t(1), now(),
              jsonb_build_array(tests.p39_l(tests.p39_v(1), 2), tests.p39_l(tests.p39_v(4), 1)), p_name => 'Premium', p_slug => 'premium',
              p_dtype => 'percent', p_dval => 1000, p_desc => 'Now with more', p_name_ta => 'சிறப்பு', p_sort => 20) s),
   false, 'AC-12 setup: name, slug, description, Tamil name and sort order edit');
+select tests.p39_mark('name edit');
 select tests.as('postgres');
-select is((select a.details -> 'changes' from tests.p39_audit(tests.p39_t(1), 'kit_tier.updated', 3) a),
+select is((select a.details -> 'changes' from tests.p39_step_audit('name edit', tests.p39_t(1), 'kit_tier.updated') a),
   '{"name": {"old": "Standard", "new": "Premium"}, "slug": {"old": "t01", "new": "premium"}}'::jsonb,
   'AC-12 only the six named fields are listed (name, slug); description, Tamil name, sort order are not');
 select tests.as('p39-sa');
@@ -465,8 +484,9 @@ select is((select s.replayed from tests.p39_save(tests.p39_t(1), now(),
              jsonb_build_array(tests.p39_l(tests.p39_v(1), 2), tests.p39_l(tests.p39_v(4), 1)), p_name => 'Premium', p_slug => 'premium',
              p_dtype => 'percent', p_dval => 1000, p_desc => 'Description only', p_name_ta => 'சிறப்பு', p_sort => 20) s),
   false, 'AC-12 setup: description-only edit');
+select tests.p39_mark('description edit');
 select tests.as('postgres');
-select is((select (a.details -> 'changes')::text || '|' || (a.details ? 'lines')::text from tests.p39_audit(tests.p39_t(1), 'kit_tier.updated', 4) a),
+select is((select (a.details -> 'changes')::text || '|' || (a.details ? 'lines')::text from tests.p39_step_audit('description edit', tests.p39_t(1), 'kit_tier.updated') a),
   '{}|false', 'AC-12 a description-only edit → kit_tier.updated with changes {} and no lines');
 select is((select (select string_agg(k, ',' order by k) from jsonb_object_keys(a.details -> 'quote') k)
              from tests.p39_audit(tests.p39_t(2), 'kit_tier.created') a),

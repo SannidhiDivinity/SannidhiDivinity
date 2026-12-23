@@ -57,10 +57,25 @@ create function tests.p40_active(p_tier uuid) returns boolean language sql stabl
 create function tests.p40_n(p_entity uuid, p_action text default null) returns integer
 language sql stable security definer set search_path = '' as $$
   select count(*)::int from public.audit_log a where a.entity_id = p_entity and (p_action is null or a.action = p_action) $$;
-create function tests.p40_audit(p_entity uuid, p_action text, p_nth int default 1) returns public.audit_log
+-- Audit lookups never depend on storage order: every row in this transaction has the same created_at and ctid is
+-- disk position, not write order. p40_audit returns the entry only when exactly ONE exists for (entity, action),
+-- else null (so the assertion fails). p40_mark(step) labels every audit row not labelled yet with step; called
+-- right before and right after an action, the rows labelled with the "after" step are exactly the ones that
+-- action added; p40_step_audit returns the only one of them for (entity, action), else null.
+create table tests.p40_seen (audit_id uuid primary key, step text not null);
+create function tests.p40_audit(p_entity uuid, p_action text) returns public.audit_log
 language sql stable security definer set search_path = '' as $$
   select a.* from public.audit_log a where a.entity_id = p_entity and a.action = p_action
-  order by a.created_at, a.ctid offset p_nth - 1 limit 1 $$;
+     and (select count(*) from public.audit_log b where b.entity_id = p_entity and b.action = p_action) = 1 $$;
+create function tests.p40_mark(p_step text) returns void language sql security definer set search_path = '' as $$
+  insert into tests.p40_seen (audit_id, step)
+  select a.id, p_step from public.audit_log a where not exists (select 1 from tests.p40_seen s where s.audit_id = a.id) $$;
+create function tests.p40_step_audit(p_step text, p_entity uuid, p_action text) returns public.audit_log
+language sql stable security definer set search_path = '' as $$
+  select a.* from public.audit_log a join tests.p40_seen s on s.audit_id = a.id
+   where s.step = p_step and a.entity_id = p_entity and a.action = p_action
+     and (select count(*) from public.audit_log b join tests.p40_seen t on t.audit_id = b.id
+           where t.step = p_step and b.entity_id = p_entity and b.action = p_action) = 1 $$;
 grant execute on all functions in schema tests to anon, authenticated, service_role;
 
 -- ===== objects =====
@@ -207,13 +222,15 @@ select is(tests.row_count(format($$ update public.kit_tiers set is_active = fals
 select tests.as('p40-sa');
 select is(tests.p40_set(tests.p40_t(2), false), 'false|01|true|false', 'AC-10 (d) deactivating non-default B leaves default A and the kit active');
 select is(tests.p40_set(tests.p40_t(2), true), 'true|01|true|false', 'AC-10 B active again');
+select tests.p40_mark('before A off');
 select is(tests.p40_set(tests.p40_t(1), false), 'false|03|true|false',
   'AC-10 (d) deactivating default A hands over to C (sort 20, name Beta before Zeta); the kit stays active');
+select tests.p40_mark('A off');
 select is(tests.p40_set(tests.p40_t(3), false), 'false|02|true|false', 'AC-10 (d) deactivating default C hands over to B (sort 20 before 30)');
 select is(tests.p40_set(tests.p40_t(2), false), 'false|04|true|false', 'AC-10 (d) same sort and name (D, E) → the smaller id D');
 select is(tests.p40_set(tests.p40_t(4), false), 'false|05|true|false', 'AC-10 (d) deactivating default D hands over to E');
 select tests.as('postgres');
-select is((select a.details -> 'changes' from tests.p40_audit('a4000000-0000-4000-8000-000000000301', 'kit.updated', 3) a),
+select is((select a.details -> 'changes' from tests.p40_step_audit('A off', 'a4000000-0000-4000-8000-000000000301', 'kit.updated') a),
   jsonb_build_object('default_tier_id', jsonb_build_object('old', tests.p40_t(1), 'new', tests.p40_t(3))),
   'AC-10 (d) / AC-3 the hand-over is audited: kit.updated default_tier_id {old A, new C}');
 select is(tests.p40_n('a4000000-0000-4000-8000-000000000301', 'kit.updated'), 6,
@@ -268,17 +285,23 @@ select tests.as('postgres');
 select is(tests.p40_n('a4000000-0000-4000-8000-000000000301'), 8, 'AC-3 name / description / sort / image edits write no audit entry (still 8)');
 
 -- ===== AC-1 / AC-2 pooja types and poojas =====
+select tests.p40_mark('before type edits');
 select tests.as('p40-sa');
 select is(tests.row_count($$ update public.pooja_types set is_active = true where id = 'a4000000-0000-4000-8000-000000000201' $$), 1,
   'AC-1 store_admin activates a pooja type');
+select tests.p40_mark('1 type on');
 select is(tests.row_count($$ update public.pooja_types set is_active = true, name = 'Renamed' where id = 'a4000000-0000-4000-8000-000000000201' $$), 1,
   'AC-1 setup: same is_active with a new name');
+select tests.p40_mark('2 type renamed');
 select is(tests.row_count($$ update public.pooja_types set is_active = false where id = 'a4000000-0000-4000-8000-000000000201' $$), 1,
   'AC-1 store_admin deactivates the pooja type');
+select tests.p40_mark('3 type off');
 select tests.as('postgres');
-select is((select string_agg(a.action || ':' || (a.details ->> 'source') || ':' || (a.details ->> 'slug') || ':' || a.actor_id, ',' order by a.ctid)
-             from public.audit_log a where a.entity_id = 'a4000000-0000-4000-8000-000000000201'),
-  'pooja_type.activated:app:tst-p40-type:' || tests.user_id('p40-sa') || ',pooja_type.deactivated:app:tst-p40-type:' || tests.user_id('p40-sa'),
+select is((select string_agg(coalesce(m.step, 'unlabelled') || ':' || a.action || ':' || (a.details ->> 'source') || ':' || (a.details ->> 'slug') || ':' || a.actor_id,
+                             ',' order by m.step)
+             from public.audit_log a left join tests.p40_seen m on m.audit_id = a.id
+            where a.entity_id = 'a4000000-0000-4000-8000-000000000201'),
+  '1 type on:pooja_type.activated:app:tst-p40-type:' || tests.user_id('p40-sa') || ',3 type off:pooja_type.deactivated:app:tst-p40-type:' || tests.user_id('p40-sa'),
   'AC-1 exactly two entries (activated, deactivated) by the SA; the rename with is_active unchanged wrote none');
 select is((select a.details -> 'changes' from tests.p40_audit('a4000000-0000-4000-8000-000000000201', 'pooja_type.deactivated') a),
   '{"is_active": {"old": true, "new": false}}'::jsonb, 'AC-1 the entry lists is_active {old, new}');
