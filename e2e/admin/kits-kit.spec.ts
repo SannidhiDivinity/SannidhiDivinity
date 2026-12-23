@@ -73,7 +73,11 @@ test.describe('kits list (hosted-safe)', () => {
     await expect(row).toContainText(KIT_LIST.priceRange('₹244', '₹1,195'));
     await expect(row).toContainText(KIT_LIST.attention(1));
     await expect(row).toContainText(STATUS.active);
-    await expect(row.getByRole('img')).toHaveAttribute('alt', '');
+    // Part B §8: the 48 px thumbnail is decorative (alt=""), so it has role presentation and getByRole('img') cannot
+    // see it; find the <img> element itself and pin the empty alt.
+    const thumb = row.locator('img');
+    await expect(thumb).toHaveCount(1);
+    await expect(thumb).toHaveAttribute('alt', '');
   });
 
   test('AC-3 kit B row: one price, the inactive pooja named, 1 tier needs attention', async ({ page }) => {
@@ -95,11 +99,21 @@ test.describe('kits list (hosted-safe)', () => {
     await expect(row).toContainText(STATUS.inactive);
   });
 
-  test('Part B §8 status filter: Inactive lists kit C, not kit A', async ({ page }) => {
-    await page.goto(listUrl({ status: 'inactive', q: 'Kit' }));
+  test('Part B §8 status filter: Inactive lists kit C, not kit A; Active lists kit A, not kit C', async ({ page }) => {
+    // Each fixture kit is searched by its own full name: a broad q (e.g. "Kit") also matches every "E2E4A … Kit"
+    // left by parallel @writes specs, which sort before "Fixture…" and push kit C off page 1 (25 rows).
+    await page.goto(listUrl({ status: 'inactive', q: KIT_C.name }));
     await expect(kitRow(page, KIT_C.name)).toHaveCount(1);
-    await expect(kitRow(page, KIT_A.name)).toHaveCount(0);
     await expect(page.getByLabel(KIT_LIST.status, { exact: true })).toHaveValue('inactive');
+    await page.goto(listUrl({ status: 'inactive', q: KIT_A.name }));
+    await expect(page.getByRole('heading', { name: KIT_LIST.noMatchTitle })).toBeVisible();
+    await expect(kitRow(page, KIT_A.name)).toHaveCount(0);
+    // the same searches without the inactive filter find both, so the filter (not the search) removed kit A
+    await page.goto(listUrl({ status: 'active', q: KIT_A.name }));
+    await expect(kitRow(page, KIT_A.name)).toHaveCount(1);
+    await expect(page.getByLabel(KIT_LIST.status, { exact: true })).toHaveValue('active');
+    await page.goto(listUrl({ status: 'active', q: KIT_C.name }));
+    await expect(kitRow(page, KIT_C.name)).toHaveCount(0);
   });
 
   test('Part B §8 pooja filter from the form: Ganapathy Homam keeps kit A only; inactive poojas say "(inactive)"', async ({ page }) => {
@@ -399,7 +413,8 @@ test.describe('kits (@writes)', () => {
     expect(await tierActive(k.tiers.main.id)).toBe(true);
     const audit = (await kitAudit(k.id)).filter((a) => a.action === 'kit.deactivated');
     expect(audit).toHaveLength(1);
-    expect(audit[0]).toMatchObject({ actor_id: s.saId, entity_type: 'kit' });
+    // entity_type is the table name (approved §4.2 trigger: tg_table_name); the action carries the singular name
+    expect(audit[0]).toMatchObject({ actor_id: s.saId, entity_type: 'kits' });
   });
 
   test('AC-3 kit image: real upload to kits/<id>/<imageId>.png, publicly readable; the checklist then says "Has an image"', W, async ({ page }) => {

@@ -203,7 +203,7 @@ test.describe('pooja types (@writes)', () => {
     expect((await typeDb(t.id)).is_active).toBe(true);
     const audit = (await kitAudit(t.id)).filter((a) => a.action.startsWith('pooja_type.'));
     expect(audit.map((a) => a.action)).toEqual(['pooja_type.activated']);
-    expect(audit[0]).toMatchObject({ actor_id: s.saId, entity_type: 'pooja_type' });
+    expect(audit[0]).toMatchObject({ actor_id: s.saId, entity_type: 'pooja_types' }); // table name (§4.2 trigger: tg_table_name)
     expect(audit[0].details).toMatchObject({ source: 'app' });
   });
 
@@ -287,7 +287,7 @@ test.describe('poojas (@writes)', () => {
     expect((await poojaDb(p.id)).is_active).toBe(true);
     const audit = (await kitAudit(p.id)).filter((a) => a.action.startsWith('pooja.'));
     expect(audit.map((a) => a.action)).toEqual(['pooja.activated']);
-    expect(audit[0]).toMatchObject({ actor_id: s.saId, entity_type: 'pooja' });
+    expect(audit[0]).toMatchObject({ actor_id: s.saId, entity_type: 'poojas' }); // table name (§4.2 trigger: tg_table_name)
   });
 
   test('AC-2 deactivate a pooja linked to 2 active kits: the body says they stay on the shop; pooja.deactivated audit', W, async ({ page }) => {
