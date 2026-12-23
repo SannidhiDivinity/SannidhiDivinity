@@ -749,3 +749,14 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Likely] 3 shards at 15 min each fit: about 1,600 of about 2,200 tests passed in one 15-min job.
   - [Uncertain] whether the `exclusive` (@local-only) project's dependency slice makes one shard much slower. If it does, the fix is the shard count, which needs Raja's OK again because the test pins `[1, 2, 3]`.
 - Next: builder applies the design from "builder · CI e2e shards" to `.github/workflows/ci.yml`, then runs `npx vitest run tests/unit/ci` (expect 145/145); the first PR run is the real proof (per-shard artifacts, wall-clock).
+
+#### builder · CI e2e shards applied · 2026-12-23
+- Read: CLAUDE.md, architecture.md, this plan ("builder · CI e2e shards · 2026-12-22" design and later entries), `.github/workflows/ci.yml`, `tests/unit/ci/workflows.test.ts` (tester's updated contract, Raja approved 2026-12-23), `scripts/regression-summary.ts`.
+- Produced: `.github/workflows/ci.yml` `e2e` job only: `strategy: { fail-fast: false, matrix: { shard: [1, 2, 3] } }`; timeout 15 per shard (unchanged); each shard starts its own ephemeral stack (steps unchanged); test step `npm run test:e2e -- --pass-with-no-tests --shard=${{ matrix.shard }}/3`; summary `npm run regression:summary -- --job e2e-${{ matrix.shard }}` (if: always()); artifact `evidence-ci-${{ github.run_id }}-e2e-${{ matrix.shard }}` (if: always(), 90 days). Job display name stays `e2e` (GitHub shows `e2e (1)` etc.). quality, db, perf, changes and `ci-result` unchanged. `scripts/regression-summary.ts` takes `--job` as free text (no validation), so no source change. `playwright.config.ts` not touched.
+- Results: `npx vitest run tests/unit/ci` 145/145 · `npm run test` 3784/3784 (140 files) · `npm run lint` 0 · `npm run typecheck` 0 · ci.yml parses (PyYAML; strategy as above). Not run here: `test:db` and `test:e2e` (no Docker / Supabase stack; no SQL or app change), `build` (no app source change). The PR CI run is the proof that the shards work.
+- State: done, not committed.
+- Assumptions / open issues:
+  - [Certain] `needs.e2e.result` in `ci-result` is the aggregate of the matrix: failure/cancelled if any shard is, so the required check still covers all shards.
+  - [Likely] 3 x 15 min is enough; shard balance is Playwright's default (by test file order across projects).
+  - [Likely] The @local-only `exclusive` project and its dependencies run in whichever shard gets them, on that shard's own stack (per the 2026-12-22 design).
+- Next: orchestrator commits (`build:` for ci.yml, with the tester's `test:` change) and reruns CI; confirm all three shards upload evidence and `ci-result` is green.
