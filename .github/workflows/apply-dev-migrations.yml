@@ -1,0 +1,148 @@
+# Apply pending migrations to the hosted DEV database, by hand only (architecture.md decision log, 2026-12-23).
+# - Started only from the Actions tab (workflow_dispatch), which GitHub allows only for people with write access,
+#   and only from main: any other ref skips the job.
+# - Reaches only the GitHub `dev` environment's project. There is no target input, and staging/prod are never named.
+# - Each run needs Raja's OK for that change; the inputs name exactly what it may apply.
+# - Fails closed: the run stops before db push unless the pending versions equal `versions` exactly, there is no
+#   remote-only version, the feature pre-checks return no rows and stock ledger drift is 0 rows.
+# - After the push: no drift, the same row count in every public table, ledger drift 0, feature post-checks
+#   return no rows, and the generated types equal src/types/database.ts.
+# - Every check is one read-only SELECT (`supabase db query --read-only`). Nothing here seeds, resets, repairs
+#   or writes data. Secrets reach the CLI only through env and are never echoed.
+name: apply-dev-migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: Pending migration versions to apply, space-separated and in order (e.g. 20261224000100 20261224000200)
+        type: string
+        required: true
+      checks:
+        description: Feature folder with dev-checks/pre.sql and post.sql (e.g. 03b-stock-ops-pricing)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Same group as regression.yml runs against dev, so an apply never overlaps a dev regression run.
+concurrency:
+  group: regression-dev
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: apply
+    if: github.ref == 'refs/heads/main'
+    environment: dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      INPUT_VERSIONS: ${{ inputs.versions }}
+      INPUT_CHECKS: ${{ inputs.checks }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+
+      - name: Validate inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_VERSIONS" =~ ^[0-9]{14}( [0-9]{14})*$ ]] || { echo "::error::versions must be 14-digit versions separated by single spaces"; exit 1; }
+          [[ "$INPUT_CHECKS" =~ ^[0-9]{2}[a-z]?-[a-z0-9-]+$ ]] || { echo "::error::checks must be a feature folder name such as 03b-stock-ops-pricing"; exit 1; }
+          dir="sdlc/features/$INPUT_CHECKS/dev-checks"
+          [ -f "$dir/pre.sql" ] && [ -f "$dir/post.sql" ] || { echo "::error::$dir/pre.sql and post.sql must both exist"; exit 1; }
+          for v in $INPUT_VERSIONS; do
+            ls supabase/migrations/"$v"_*.sql >/dev/null 2>&1 || { echo "::error::no migration file for $v"; exit 1; }
+          done
+          [ -n "$PROJECT_REF" ] || { echo "::error::the dev environment has no SUPABASE_PROJECT_REF variable"; exit 1; }
+          echo "CHECK_DIR=$dir" >> "$GITHUB_ENV"
+          mkdir -p evidence
+
+      - name: Link the dev project
+        run: supabase link --project-ref "$PROJECT_REF"
+
+      - name: Pending migrations must equal the versions input
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase migration list --remote | tee evidence/migration-list-before.txt
+          pending=$(awk -F'|' 'NF >= 3 {
+              l=$1; r=$2; gsub(/[[:space:]`]/, "", l); gsub(/[[:space:]`]/, "", r);
+              if (l ~ /^Local$/ || l ~ /^-+$/) next;
+              if (r == "" && l != "") print l; else if (l == "" && r != "") print "remote-only:" r
+            }' evidence/migration-list-before.txt | paste -sd' ' -)
+          echo "Pending: ${pending:-none}"
+          if [ "$pending" != "$INPUT_VERSIONS" ]; then
+            echo "::error::Pending migrations ($pending) differ from the versions input ($INPUT_VERSIONS). Nothing was applied."
+            exit 1
+          fi
+          supabase db push --remote --dry-run | tee evidence/push-dry-run.txt
+
+      - name: Pre-checks (read only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          q() { supabase db query --remote --read-only --agent no -o json -f "$1"; }
+          q scripts/dev-db/row-counts.sql > evidence/row-counts-before.json
+          q scripts/dev-db/ledger-drift.sql > evidence/ledger-drift-before.json
+          q "$CHECK_DIR/pre.sql" > evidence/pre-checks.json
+          cat evidence/pre-checks.json
+          [ "$(jq length evidence/ledger-drift-before.json)" = 0 ] || { echo "::error::stock ledger drift is not empty before the push"; exit 1; }
+          [ "$(jq length evidence/pre-checks.json)" = 0 ] || { echo "::error::pre-checks failed; nothing was applied"; exit 1; }
+
+      - name: Apply (changes the dev database)
+        run: supabase db push --remote --yes
+
+      - name: Post-checks (read only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          q() { supabase db query --remote --read-only --agent no -o json -f "$1"; }
+          fail=0
+          supabase migration list --remote | tee evidence/migration-list-after.txt
+          drift=$(awk -F'|' 'NF >= 3 {
+              l=$1; r=$2; gsub(/[[:space:]`]/, "", l); gsub(/[[:space:]`]/, "", r);
+              if (l ~ /^Local$/ || l ~ /^-+$/) next;
+              if (l != r) print "local=" l " remote=" r
+            }' evidence/migration-list-after.txt)
+          [ -z "$drift" ] || { echo "::error::migration drift after the push: $drift"; fail=1; }
+          q scripts/dev-db/row-counts.sql > evidence/row-counts-after.json
+          diff evidence/row-counts-before.json evidence/row-counts-after.json || { echo "::error::row counts changed during the run"; fail=1; }
+          q scripts/dev-db/ledger-drift.sql > evidence/ledger-drift-after.json
+          [ "$(jq length evidence/ledger-drift-after.json)" = 0 ] || { echo "::error::stock ledger drift is not empty after the push"; fail=1; }
+          q "$CHECK_DIR/post.sql" > evidence/post-checks.json
+          cat evidence/post-checks.json
+          [ "$(jq length evidence/post-checks.json)" = 0 ] || { echo "::error::post-checks failed"; fail=1; }
+          supabase gen types typescript --remote > evidence/dev-types.ts
+          diff -u src/types/database.ts evidence/dev-types.ts > evidence/types.diff || { echo "::error::generated types differ from src/types/database.ts"; fail=1; }
+          exit $fail
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Apply dev migrations"
+            echo "Versions: \`$INPUT_VERSIONS\` · Checks: \`$INPUT_CHECKS\` · Job status: ${{ job.status }}"
+            for f in pre-checks post-checks ledger-drift-before ledger-drift-after; do
+              [ -f "evidence/$f.json" ] && echo "- $f: $(jq length "evidence/$f.json") row(s)"
+            done
+            [ -f evidence/row-counts-after.json ] && { cmp -s evidence/row-counts-before.json evidence/row-counts-after.json && echo "- row counts: unchanged" || echo "- row counts: CHANGED"; }
+            [ -f evidence/types.diff ] && { [ -s evidence/types.diff ] && echo "- types: differ" || echo "- types: match"; }
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-apply-dev-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: warn
