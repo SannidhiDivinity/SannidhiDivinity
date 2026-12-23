@@ -196,10 +196,15 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - name: e2e against the deployed URL (read-mostly; growth guard runs in global teardown)
-        run: npx playwright test --grep-invert "@writes|@local-mail|@local-only"
+        shell: bash # with pipefail, so a failing suite still fails the step
+        run: npx playwright test --grep-invert "@writes|@local-mail|@local-only" 2>&1 | npx tsx scripts/redact-evidence.ts --stream
       - name: Summary
         if: always()
         run: npm run regression:summary -- --job e2e-hosted
+      # Playwright errors print request headers. If redaction fails, nothing is uploaded.
+      - name: Redact evidence
+        if: always()
+        run: npx tsx scripts/redact-evidence.ts test-results playwright-report || rm -rf test-results playwright-report
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -432,10 +437,15 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - name: Smoke (@smoke, read-only)
-        run: npm run test:smoke
+        shell: bash # with pipefail, so a failing suite still fails the step
+        run: npm run test:smoke 2>&1 | npx tsx scripts/redact-evidence.ts --stream
       - name: Summary
         if: always()
         run: npm run regression:summary -- --job smoke
+      # Playwright errors print request headers. If redaction fails, nothing is uploaded.
+      - name: Redact evidence
+        if: always()
+        run: npx tsx scripts/redact-evidence.ts test-results playwright-report || rm -rf test-results playwright-report
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4
