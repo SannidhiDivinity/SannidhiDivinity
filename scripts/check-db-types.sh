@@ -8,6 +8,11 @@ trap 'rm -f "$tmp"' EXIT
 
 supabase gen types typescript --local > "$tmp"
 
+# 04a P3: keep the generated file as CI evidence (the db job uploads test-results/ always), so a mismatch can be
+# fixed by committing that file unchanged.
+mkdir -p test-results/db
+cat "$tmp" > test-results/db/database.generated.ts
+
 if ! diff -u src/types/database.ts "$tmp"; then
   echo "::error file=src/types/database.ts::src/types/database.ts differs from the migrations. Run 'npm run db:types' against a local stack and commit the result." >&2
   exit 1
