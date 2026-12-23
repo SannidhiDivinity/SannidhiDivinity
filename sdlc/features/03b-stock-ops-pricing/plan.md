@@ -732,3 +732,20 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Likely] The tightened width floor holds in CI: the shipped grid is `grid-cols-2 gap-2` under a full-width Receive link, so each half is exactly (line − 8) / 2.
   - [Uncertain] Finding 10 (C21 1–255 key vs the 242-char DB cap) is still `Blocked - needs tester/architect`; not decided here, as it changes an approved C21 test and the spec range (needs architect + Raja).
 - Next: orchestrator commits these as `test:`; reviewer re-checks A11Y-18 and §3 against the amended Part B; architect decides finding 10.
+
+#### tester · CI shard test change (Raja approved 2026-12-23) · 2026-12-23
+- Approval: Raja, decision card 2026-12-23, decision id `cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp` ("Approve changing one CI test so browser tests run in 3 parallel parts?" → "Approve the test change"). Scope: the e2e evidence artifact name may be per shard; the checks pin the matrix shape. Nothing else loosened.
+- Read: CLAUDE.md, architecture.md, this plan (builder · CI e2e shards, tester · review follow-ups), `.github/workflows/ci.yml`, `tests/unit/ci/workflows.test.ts`, `tests/fixtures/parse/yaml.ts`.
+- Produced (`tests/unit/ci/workflows.test.ts` only; header contract updated, each change cites the decision id):
+  - `AC-31 %s runs regression:summary …`: for e2e the summary run must now be exactly `npm run regression:summary -- --job e2e-${{ matrix.shard }}` (stricter than the old `--job\s+e2e\b`); if: always() kept. quality and db unchanged.
+  - `AC-31 %s uploads evidence …`: for e2e the name must be exactly `evidence-ci-${{github.run_id}}-e2e-${{matrix.shard}}` (whitespace-insensitive). Paths, if: always(), 90-day retention and summary-before-upload unchanged. quality and db names unchanged.
+  - New `AC-30 e2e is a 3-shard matrix …`: `strategy.fail-fast` is `false`, the matrix has only the `shard` key, `shard` equals `[1, 2, 3]`. quality and db have no strategy.
+  - New `AC-30 e2e runs exactly its shard …`: exactly one Playwright run step; it contains `--shard=${{ matrix.shard }}/3` once; no `--grep` / `--project` / `--last-failed` / `--only-changed` filter; no `if: always()` and no `continue-on-error` on it.
+  - Unchanged: `AC-30 timeouts: quality 10, db 10, e2e 15 minutes` (15 min per shard), the jobs list, the needs/if gating and the ci-result test.
+- Results: `npx vitest run tests/unit/ci` against the current single-job ci.yml shows 4 failed and 141 passed (145). The 4 failures are exactly the new expectations: the e2e summary `--job e2e` instead of `e2e-${{ matrix.shard }}`, the e2e artifact name has no shard, `fail-fast` is undefined, and `--shard` is missing. Reference: the builder's design applied to a throwaway copy in /tmp (strategy block, `--shard=${{ matrix.shard }}/3`, per-shard summary and artifact name) → 145/145. Mutation checks on the reference each give exactly 1 failure: fail-fast true, shard [1, 2], `/2`, timeout 20, plain `--job e2e`, summary without always(), and retention 30. The /tmp copy was deleted. `npm run lint` 0 errors · `npm run typecheck` 0 errors. Full unit/db/e2e not rerun (one test file changed, no source changed).
+- State: test change done; not committed. ci.yml not touched (builder's job).
+- Assumptions / open issues:
+  - [Certain] ci-result needs no change: `needs.e2e.result` aggregates all shards.
+  - [Likely] 3 shards at 15 min each fit: about 1,600 of about 2,200 tests passed in one 15-min job.
+  - [Uncertain] whether the `exclusive` (@local-only) project's dependency slice makes one shard much slower. If it does, the fix is the shard count, which needs Raja's OK again because the test pins `[1, 2, 3]`.
+- Next: builder applies the design from "builder · CI e2e shards" to `.github/workflows/ci.yml`, then runs `npx vitest run tests/unit/ci` (expect 145/145); the first PR run is the real proof (per-shard artifacts, wall-clock).
