@@ -83,6 +83,142 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"kit_tier_components": {
+                  Row: {
+                    "created_at": string,"id": string,"quantity": number,"role": string,"sort_order": number,"tier_id": string,"updated_at": string,"variant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"quantity": number,"role": string,"sort_order"?: number,"tier_id": string,"updated_at"?: string,"variant_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"quantity"?: number,"role"?: string,"sort_order"?: number,"tier_id"?: string,"updated_at"?: string,"variant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "kit_tier_components_tier_id_fkey"
+      columns: ["tier_id"]
+isOneToOne: false
+      referencedRelation: "kit_tiers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "kit_tier_components_variant_id_fkey"
+      columns: ["variant_id"]
+isOneToOne: false
+      referencedRelation: "product_variants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"kit_tiers": {
+                  Row: {
+                    "created_at": string,"description": string | null,"discount_type": string,"discount_value": number,"fixed_price_paise": number | null,"id": string,"is_active": boolean,"kit_id": string,"name": string,"name_ta": string | null,"pricing_mode": string,"slug": string,"sort_order": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"description"?: string | null,"discount_type"?: string,"discount_value"?: number,"fixed_price_paise"?: number | null,"id"?: string,"is_active"?: boolean,"kit_id": string,"name": string,"name_ta"?: string | null,"pricing_mode"?: string,"slug": string,"sort_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"description"?: string | null,"discount_type"?: string,"discount_value"?: number,"fixed_price_paise"?: number | null,"id"?: string,"is_active"?: boolean,"kit_id"?: string,"name"?: string,"name_ta"?: string | null,"pricing_mode"?: string,"slug"?: string,"sort_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "kit_tiers_kit_id_fkey"
+      columns: ["kit_id"]
+isOneToOne: false
+      referencedRelation: "kits"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "kit_tiers_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"kits": {
+                  Row: {
+                    "created_at": string,"default_tier_id": string | null,"description": string | null,"id": string,"image_path": string | null,"is_active": boolean,"name": string,"name_ta": string | null,"pooja_id": string | null,"popular_tier_id": string | null,"slug": string,"sort_order": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"default_tier_id"?: string | null,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name": string,"name_ta"?: string | null,"pooja_id"?: string | null,"popular_tier_id"?: string | null,"slug": string,"sort_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"default_tier_id"?: string | null,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name"?: string,"name_ta"?: string | null,"pooja_id"?: string | null,"popular_tier_id"?: string | null,"slug"?: string,"sort_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "kits_default_tier_fk"
+      columns: ["default_tier_id","id"]
+isOneToOne: false
+      referencedRelation: "kit_tiers"
+      referencedColumns: ["id","kit_id"]
+    },{
+      foreignKeyName: "kits_pooja_id_fkey"
+      columns: ["pooja_id"]
+isOneToOne: false
+      referencedRelation: "poojas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "kits_popular_tier_fk"
+      columns: ["popular_tier_id","id"]
+isOneToOne: false
+      referencedRelation: "kit_tiers"
+      referencedColumns: ["id","kit_id"]
+    },{
+      foreignKeyName: "kits_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"pooja_types": {
+                  Row: {
+                    "created_at": string,"id": string,"is_active": boolean,"name": string,"name_ta": string | null,"slug": string,"sort_order": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"is_active"?: boolean,"name": string,"name_ta"?: string | null,"slug": string,"sort_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"name_ta"?: string | null,"slug"?: string,"sort_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pooja_types_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"poojas": {
+                  Row: {
+                    "created_at": string,"description": string | null,"id": string,"image_path": string | null,"is_active": boolean,"name": string,"name_ta": string | null,"pooja_type_id": string | null,"slug": string,"sort_order": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name": string,"name_ta"?: string | null,"pooja_type_id"?: string | null,"slug": string,"sort_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_active"?: boolean,"name"?: string,"name_ta"?: string | null,"pooja_type_id"?: string | null,"slug"?: string,"sort_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "poojas_pooja_type_id_fkey"
+      columns: ["pooja_type_id"]
+isOneToOne: false
+      referencedRelation: "pooja_types"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "poojas_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"product_images": {
                   Row: {
                     "alt_text": string,"created_at": string,"height": number,"id": string,"is_active": boolean,"product_id": string,"sort_order": number,"storage_path": string,"updated_at": string,"updated_by": string | null,"width": number
@@ -221,6 +357,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"store_settings": {
+                  Row: {
+                    "created_at": string,"id": string,"kit_discount_warn_bp": number,"singleton": boolean,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"kit_discount_warn_bp"?: number,"singleton"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"kit_discount_warn_bp"?: number,"singleton"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "store_settings_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 }
           }
           Views: {
@@ -230,6 +386,41 @@ isOneToOne: false
             "adjust_stock":
 { Args: { "p_delta": number,"p_expected_on_hand": number,"p_idempotency_key": string,"p_note": string,"p_reason_code": string,"p_variant_id": string }; Returns: {
               "available": number,"on_hand": number,"on_hand_delta": number,"replayed": boolean,"reserved": number,"variant_id": string
+            }[]
+                           },
+"admin_kit_price_check":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_status"?: string }; Returns: {
+              "discount_bp": number,"items_total_paise": number,"kit_id": string,"kit_is_active": boolean,"kit_name": string,"limit_bp": number,"mrp_total_paise": number,"price_check": string,"price_paise": number,"pricing_mode": string,"tier_id": string,"tier_is_active": boolean,"tier_name": string,"total_count": number
+            }[]
+                           },
+"admin_kit_tier_lines":
+{ Args: { "p_tier_id": string }; Returns: {
+              "available": number,"component_id": string,"line_status": Database["public"]['Enums']["stock_status"],"line_total_paise": number,"low_stock_threshold": number,"mrp_paise": number,"on_hand": number,"price_paise": number,"product_id": string,"product_is_active": boolean,"product_name": string,"product_name_ta": string,"quantity": number,"reserved": number,"role": string,"share_paise": number,"sku": string,"sort_order": number,"variant_id": string,"variant_is_active": boolean,"variant_label": string
+            }[]
+                           },
+"admin_kit_tier_preview":
+{ Args: { "p_discount_type": string,"p_discount_value": number,"p_fixed_price_paise": number,"p_lines": Json,"p_pricing_mode": string,"p_tier_id": string }; Returns: {
+              "available_kits": number,"discount_bp": number,"included_count": number,"items_total_paise": number,"mrp_total_paise": number,"optional_count": number,"price_check": string,"price_paise": number,"saving_paise": number,"stock_status": Database["public"]['Enums']["stock_status"]
+            }[]
+                           },
+"admin_kit_tiers":
+{ Args: { "p_kit_id": string }; Returns: {
+              "available_kits": number,"description": string,"discount_bp": number,"discount_type": string,"discount_value": number,"fixed_price_paise": number,"included_count": number,"is_active": boolean,"is_default": boolean,"is_popular": boolean,"items_total_paise": number,"limiting_sku": string,"mrp_total_paise": number,"name": string,"name_ta": string,"optional_count": number,"price_check": string,"price_paise": number,"pricing_mode": string,"saving_paise": number,"slug": string,"sort_order": number,"stock_status": Database["public"]['Enums']["stock_status"],"tier_id": string,"updated_at": string
+            }[]
+                           },
+"admin_kit_usage":
+{ Args: { "p_variant_ids": (string)[] }; Returns: {
+              "kit_id": string,"kit_is_active": boolean,"kit_name": string,"pricing_mode": string,"role": string,"tier_id": string,"tier_is_active": boolean,"tier_name": string,"variant_id": string
+            }[]
+                           },
+"admin_kit_variant_search":
+{ Args: { "p_limit"?: number,"p_q": string }; Returns: {
+              "label": string,"label_ta": string,"mrp_paise": number,"price_paise": number,"product_id": string,"product_is_active": boolean,"product_name": string,"product_name_ta": string,"sku": string,"stock_status": Database["public"]['Enums']["stock_status"],"variant_id": string,"variant_is_active": boolean
+            }[]
+                           },
+"admin_kits":
+{ Args: { "p_active"?: boolean,"p_limit"?: number,"p_offset"?: number,"p_pooja_id"?: string,"p_q"?: string,"p_without_pooja"?: boolean }; Returns: {
+              "active_tier_count": number,"attention_count": number,"default_stock_status": Database["public"]['Enums']["stock_status"],"default_tier_name": string,"image_path": string,"is_active": boolean,"kit_id": string,"max_price_paise": number,"min_price_paise": number,"name": string,"name_ta": string,"pooja_id": string,"pooja_name": string,"slug": string,"tier_count": number,"total_count": number,"updated_at": string
             }[]
                            },
 "admin_low_stock":
@@ -265,6 +456,32 @@ isOneToOne: false
 "catalogue_category_counts":
 { Args: { "p_in_stock_only"?: boolean,"p_max_price_paise"?: number,"p_min_price_paise"?: number,"p_q"?: string }; Returns: {
               "category_id": string,"image_path": string,"name": string,"name_ta": string,"parent_id": string,"product_count": number,"slug": string,"sort_order": number
+            }[]
+                           },
+"catalogue_kit":
+{ Args: { "p_slug": string }; Returns: Json
+                           },
+"catalogue_kits":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_pooja_slug"?: string }; Returns: {
+              "image_path": string,"name": string,"name_ta": string,"pooja_name": string,"pooja_slug": string,"price_paise": number,"price_varies": boolean,"slug": string,"stock_status": Database["public"]['Enums']["stock_status"],"tier_count": number,"total_count": number
+            }[]
+                           },
+"catalogue_offerings":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "has_kits": boolean,"has_poojas": boolean
+            }[]
+                           },
+"catalogue_pooja":
+{ Args: { "p_slug": string }; Returns: Json
+                           },
+"catalogue_pooja_types":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "name": string,"name_ta": string,"pooja_count": number,"slug": string
+            }[]
+                           },
+"catalogue_poojas":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_type_slug"?: string }; Returns: {
+              "image_path": string,"kit_count": number,"name": string,"name_ta": string,"slug": string,"total_count": number,"type_name": string,"type_slug": string
             }[]
                            },
 "catalogue_price_range":
@@ -321,6 +538,16 @@ isOneToOne: false
                            },
 "revoke_staff_role":
 { Args: { "p_id": string,"p_reason": string }; Returns: string
+                           },
+"save_kit_tier":
+{ Args: { "p_description": string,"p_discount_type": string,"p_discount_value": number,"p_expected_updated_at": string,"p_fixed_price_paise": number,"p_is_popular": boolean,"p_kit_id": string,"p_lines": Json,"p_name": string,"p_name_ta": string,"p_pricing_mode": string,"p_slug": string,"p_sort_order": number,"p_tier_id": string }; Returns: {
+              "items_total_paise": number,"mrp_total_paise": number,"price_check": string,"price_paise": number,"replayed": boolean,"tier_id": string,"updated_at": string
+            }[]
+                           },
+"set_kit_tier_active":
+{ Args: { "p_active": boolean,"p_expected_updated_at": string,"p_tier_id": string }; Returns: {
+              "default_tier_id": string,"is_active": boolean,"kit_is_active": boolean,"replayed": boolean,"tier_id": string,"updated_at": string
+            }[]
                            },
 "stock_ledger_drift":
 { Args: Record<PropertyKey, never>; Returns: {
