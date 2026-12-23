@@ -22,6 +22,14 @@ Until step 3 is done, the nightly regression against dev is **expected to fail**
 
 ---
 
+## 0. Preferred route: the GitHub button (added 2026-12-23)
+Steps 2 to 5 are automated by **Actions → apply-dev-migrations → Run workflow** on `main`, with versions
+`20261224000100 20261224000200` and checks `03b-stock-ops-pricing`. It uses the `dev` environment's existing secrets,
+refuses to push unless exactly those two versions are pending and `dev-checks/pre.sql` returns no rows, then runs
+`dev-checks/post.sql`, compares row counts and ledger drift before and after, and diffs the generated types. Only
+run it with Raja's OK and not during a dev regression run (they share a concurrency group). Steps 1 to 5 below are
+the manual fallback; steps 7 and 8 still apply either way.
+
 ## 1. Tools on your Mac (once)
 Same as 02 and 03a: `psql` and the Supabase CLI through `npx` (the repo pins CLI 3.7.0, the version CI uses).
 The repo checked out on `main` and up to date (`git pull`), then `npm ci`.
