@@ -787,3 +787,14 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Uncertain] Behaviour change in sharded runs only: a teardown still runs when a parallel test failed, whereas a dependency used to be skipped, so @local-only results are reported even when other tests fail.
   - [Likely] Worker processes re-read the config without `--shard` and see the unsharded shape. That is harmless because workers do not schedule projects (checked in the /tmp run).
 - Next: orchestrator commits as `build:` and reruns CI; check that shard logs say about 822/821/832 tests and that `ci-result` is green. The other thread's playwright.config.ts PR will merge into the header block and the three project entries.
+
+#### tester · shard guard test · 2026-12-23
+- Read: CLAUDE.md, architecture.md, this plan ("builder · shard dependency fix"), `playwright.config.ts`, `tests/unit/ci/smoke-tags.test.ts` (its `playwright test --list --reporter=json` pattern).
+- Produced: `tests/unit/ci/e2e-shards.test.ts` (new, additive; within Raja's 2026-12-23 approval of the 3-shard test change). No existing test or source touched. It lists the suite unsharded and with `--shard=1/3..3/3` (key = project + file:line:column + title path) and asserts: each shard non-empty and shard totals sum to the unsharded total; no duplicates within or across shards; union of shards == unsharded list; @local-only tests listed only in 3/3, only under `exclusive`, all of them, and `exclusive` empty in 1/3 and 2/3; with `E2E_GREP_INVERT="@writes|@local-mail|@local-only"` shard 3/3 lists no @local-only/exclusive test; `--shard` with `--grep-invert x`, `--grep=x`, `--grep x` and `-g x` exits non-zero with the config error.
+- Results: against the current config `npx vitest run tests/unit/ci` 155/155 (e2e-shards 10/10, about 7 s). Fails for the right reason against the pre-fix shape (throwaway copy under tests/, deleted): totals 2,471 + 2,465 + 2,467 = 7,403 vs 2,475 unsharded, and `--shard=1/3 --grep-invert @writes` exits 0. `npm run lint` 0, `npm run typecheck` 0.
+- State: done, not committed.
+- Assumptions / open issues:
+  - [Certain] The test pins the CLI-grep refusal message (`--shard cannot be combined with CLI --grep`); rewording that error in `playwright.config.ts` needs the test regex updated (tester change, Raja OK).
+  - [Likely] `--list` reflects shard assignment exactly as the run does (same `filterForShard` path); run order (teardown after parallel projects) is not covered by `--list` and stays covered only by the builder's /tmp check and CI.
+  - [Uncertain] SHARDS = 3 is hard-coded to match ci.yml `--shard=${{ matrix.shard }}/3`; changing the matrix size means updating this constant.
+- Next: orchestrator commits with the builder's config change as one `test:`/`build:` pair and reruns CI.
