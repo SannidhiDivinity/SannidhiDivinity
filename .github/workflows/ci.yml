@@ -123,6 +123,8 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
+      - name: Keep the Supabase ports free (outgoing connections may otherwise take one)
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - name: Start Postgres (applies supabase/migrations)
         run: supabase db start
       - name: Export local DB URL (ephemeral stack, local demo credentials)
@@ -186,6 +188,8 @@ jobs:
         with:
           version: 3.7.0
       # 03a [D4]: storage-api runs here so upload e2e uses real local Storage; imgproxy stays off.
+      - name: Keep the Supabase ports free (outgoing connections may otherwise take one)
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - name: Start local Supabase (auth, rest, kong, mail, storage)
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime
       - name: Export local stack env (local demo keys, not secrets)
@@ -245,6 +249,8 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
+      - name: Keep the Supabase ports free (outgoing connections may otherwise take one)
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - name: Start local Supabase (db, rest, kong, auth)
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime,storage-api
       - name: Export local stack env (local demo keys, not secrets)
