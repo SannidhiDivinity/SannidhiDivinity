@@ -23,7 +23,7 @@ export const SpecList = z
   .array(z.object({ label: z.string().trim().min(1).max(40), value: z.string().trim().min(1).max(120) }))
   .max(20);
 
-const SortOrder = z.coerce.number().int().min(-100000).max(100000);
+export const SortOrder = z.coerce.number().int().min(-100000).max(100000);
 
 export const CategoryInput = z
   .object({
@@ -82,8 +82,8 @@ export const VariantInput = z
   );
 export type VariantInput = z.infer<typeof VariantInput>;
 
-const ImageContentType = z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
-const ImageSize = z.number().int().min(1).max(5_242_880);
+export const ImageContentType = z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+export const ImageSize = z.number().int().min(1).max(5_242_880);
 
 export const ImageUploadRequest = z
   .object({ productId: z.uuid(), contentType: ImageContentType, size: ImageSize, idempotencyKey: IdempotencyKey })
@@ -132,9 +132,9 @@ export const AttachCategoryImageInput = z
   .strict(); // AC-40 replace
 export type AttachCategoryImageInput = z.infer<typeof AttachCategoryImageInput>;
 
-const ListQ = z.string().trim().min(2).max(100);
+export const ListQ = z.string().trim().min(2).max(100);
 const StockFilter = z.enum(['in_stock', 'low_stock', 'out_of_stock']);
-const ListPage = z.coerce.number().int().min(1).max(401);
+export const ListPage = z.coerce.number().int().min(1).max(401);
 
 export const ProductListQuery = z.object({
   q: ListQ.optional(),

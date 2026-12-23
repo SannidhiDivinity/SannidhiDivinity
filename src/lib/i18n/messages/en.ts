@@ -1128,6 +1128,33 @@ export const messages = {
       error: "We couldn't check stock levels.",
     },
   },
+  // 04a admin kits (spec Part A §3, Part B §9, §10.5, §12, §13). Error copy only (step 11); the screen copy joins at
+  // step 15. Never "margin" or "profit" (A11Y-12).
+  adminKits: {
+    errors: {
+      notFound: "We couldn't find that kit or tier. It may have been changed or removed from this list.",
+      tierChanged: 'Someone else changed this tier after you opened it. Check their version before you save.',
+      priceTooLow: 'The price comes to less than ₹1. Add items or lower the discount.',
+      tierNeedsItem: 'Add at least one included item and a price first.',
+      needsActiveTier: 'Activate a tier with at least one included item first.',
+      linesInvalid: 'Check the items: each needs a quantity from 1 to 999, and an item can be included once and offered as an extra once.',
+      pricingInvalid: 'Choose how this tier is priced, then enter its price or discount.',
+      inputInvalid: 'Some details of this tier are not valid. Check the form and try again.',
+      slugTakenType: 'Another pooja type already uses this web address.',
+      slugTakenPooja: 'Another pooja already uses this web address.',
+      slugTakenKit: 'Another kit already uses this web address. Try adding the pooja name, like varalakshmi-kit-standard.',
+      slugTakenTier: 'Another tier of this kit already uses this web address.',
+      defaultTierInvalid: "Choose one of this kit's own tiers to show first.",
+      priceAboveMrpTotal: (mrpTotal: string | null) =>
+        mrpTotal === null
+          ? "The kit price can't be more than the MRP total of its included items. Lower the price or change the items."
+          : `The kit price can't be more than the MRP total of its included items (${mrpTotal}). Lower the price or change the items.`,
+      discountNotBelowItems: (itemsTotal: string | null) =>
+        itemsTotal === null
+          ? 'The discount must be less than the items total.'
+          : `The discount must be less than the items total (${itemsTotal}).`,
+    },
+  },
   // Error messages returned by /api/v1/** in { error: { code, message } } (spec §5.1).
   api: {
     errors: {

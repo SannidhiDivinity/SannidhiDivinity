@@ -1,4 +1,4 @@
-// Admin product and category images (03a spec Part A AC-3, AC-15–AC-17, AC-34, AC-38, AC-40, FR-1, FR-5, FR-8,
+// Admin product, category, kit and pooja images (03a spec Part A AC-3, AC-15–AC-17, AC-34, AC-38, AC-40, FR-1, FR-5, FR-8,
 // §5.3 upload states, C19, C21, C22; D2, D4). Browser → signed upload URL → Storage; the server then downloads
 // the object and verifies magic bytes, size and dimensions before recording it. Every call uses the caller's
 // user-scoped client: the Storage policies (SA only) and the database triggers (8 active images, path guard)
@@ -12,6 +12,7 @@ import type {
   ImageExt,
   ImageUploadRequest,
 } from '@/lib/validation/admin-catalogue';
+import type { AttachKitImageInput, KitImageEntity, KitImageUploadRequest, RemoveKitImageInput } from '@/lib/validation/admin-kits';
 import { sniffImage } from '@/server/images/sniff';
 import { AppError, fromAdminPostgrest, internalError } from '@/server/http/errors';
 import { idFromKey } from '@/server/http/idempotency';
@@ -246,38 +247,113 @@ export async function moveImage(
   return (await activeImages(db, pid)).map(toImage);
 }
 
-// ---------------------------------------------------------------- category image (C19, C21, AC-3, AC-40)
+// ---------------------------------------------------------------- single image: categories, kits, poojas
+// (03a C19, C21, AC-3, AC-40; 04a FR-9, AC-2, AC-3). One image per row in `<table>.image_path`, stored at
+// `<table>/<id>/<imageId>.<ext>`; the database refuses a path naming another row (IMAGE_PATH_MISMATCH). Replacing or
+// removing an image keeps the old object (03a D2). The category functions are wrappers kept with their 03a shapes.
+
+type SingleImageTable = 'categories' | 'kits' | 'poojas';
+export type SingleImageEntity = KitImageEntity;
+const SINGLE_IMAGE_ENTITIES: readonly string[] = ['kits', 'poojas'];
+
+/** FR-9: the generic functions take only the kit and pooja entities (the table name and first path segment). */
+function assertEntity(entity: unknown): SingleImageEntity {
+  if (typeof entity !== 'string' || !SINGLE_IMAGE_ENTITIES.includes(entity)) {
+    throw new AppError('VALIDATION_FAILED', 400, messages.api.errors.validation, {
+      fieldErrors: { entity: [messages.api.errors.validation] },
+    });
+  }
+  return entity as SingleImageEntity;
+}
+
+async function singleImageRow(db: Db, table: SingleImageTable, id: string): Promise<Row> {
+  const { data, error } = await loose(db).from(table).select('id, image_path, updated_at').eq('id', id).maybeSingle();
+  if (error) throw fromAdminPostgrest(error);
+  if (!data) throw notFound();
+  return data as Row;
+}
+
+async function singleImageUpload(
+  db: Db,
+  userId: string,
+  table: SingleImageTable,
+  rawId: unknown,
+  contentType: string,
+  idempotencyKey: string,
+): Promise<{ state: 'attached'; updatedAt: string } | UploadState> {
+  const id = assertId(rawId);
+  const ext = extFor(contentType);
+  const imageId = idFromKey(userId, idempotencyKey);
+  const dir = `${table}/${id}`;
+  const row = await singleImageRow(db, table, id);
+  if (row.image_path === `${dir}/${imageId}.${ext}`) return { state: 'attached', updatedAt: String(row.updated_at) };
+  return uploadOrSign(db, dir, imageId, ext);
+}
+
+async function attachSingle(
+  db: Db,
+  table: SingleImageTable,
+  rawId: unknown,
+  rawImageId: unknown,
+  ext: ImageExt,
+  apply: (id: string, path: string) => Promise<{ updatedAt: string; replayed: boolean }>,
+): Promise<{ updatedAt: string; replayed: boolean }> {
+  const id = assertId(rawId);
+  const imageId = assertId(rawImageId);
+  const path = `${table}/${id}/${imageId}.${ext}`;
+  const row = await singleImageRow(db, table, id);
+  if (row.image_path === path) return { updatedAt: String(row.updated_at), replayed: true };
+  await verifyObject(db, path, ext);
+  return apply(id, path);
+}
+
+const singleImageCurrent = (r: Row) => ({ imagePath: typeof r.image_path === 'string' ? r.image_path : null, isActive: r.is_active === true });
+
+async function setSingleImage(
+  db: Db,
+  entity: SingleImageEntity,
+  id: string,
+  path: string | null,
+  token: string,
+): Promise<{ updatedAt: string; replayed: boolean }> {
+  const res = await updateWithToken(db, entity, id, { image_path: path }, token, singleImageCurrent);
+  return { updatedAt: String(res.row.updated_at), replayed: res.replayed };
+}
+
+/** FR-9 (C21): 'attached' when the row already shows this image, 'uploaded' when the object exists, else a signed URL. */
+export async function createSingleImageUpload(
+  db: Db,
+  userId: string,
+  req: KitImageUploadRequest,
+): Promise<{ state: 'attached'; updatedAt: string } | UploadState> {
+  const entity = assertEntity(req.entity);
+  return singleImageUpload(db, userId, entity, req.id, req.contentType, req.idempotencyKey);
+}
+
+/** FR-9: verify the uploaded object, then point the row at it with the token (patch exactly { image_path }). */
+export async function attachSingleImage(db: Db, input: AttachKitImageInput): Promise<{ updatedAt: string; replayed: boolean }> {
+  const entity = assertEntity(input.entity);
+  const token = assertToken(input.expectedUpdatedAt);
+  return attachSingle(db, entity, input.id, input.imageId, input.ext, (id, path) => setSingleImage(db, entity, id, path, token));
+}
+
+/** Part B §9 remove: image_path → null with the token; the Storage object is kept (03a AC-40). */
+export async function removeSingleImage(db: Db, input: RemoveKitImageInput): Promise<{ updatedAt: string; replayed: boolean }> {
+  const entity = assertEntity(input.entity);
+  const token = assertToken(input.expectedUpdatedAt);
+  return setSingleImage(db, entity, assertId(input.id), null, token);
+}
 
 export async function createCategoryImageUpload(
   db: Db,
   userId: string,
   req: CategoryImageUploadRequest,
 ): Promise<{ state: 'attached'; categoryUpdatedAt: string } | UploadState> {
-  const categoryId = assertId(req.categoryId);
-  const ext = extFor(req.contentType);
-  const imageId = idFromKey(userId, req.idempotencyKey);
-  const dir = `categories/${categoryId}`;
-
-  const { data, error } = await loose(db).from('categories').select('id, image_path, updated_at').eq('id', categoryId).maybeSingle();
-  if (error) throw fromAdminPostgrest(error);
-  const cat = data as Row | null;
-  if (!cat) throw notFound();
-  if (cat.image_path === `${dir}/${imageId}.${ext}`) return { state: 'attached', categoryUpdatedAt: String(cat.updated_at) };
-  return uploadOrSign(db, dir, imageId, ext);
+  const res = await singleImageUpload(db, userId, 'categories', req.categoryId, req.contentType, req.idempotencyKey);
+  return res.state === 'attached' ? { state: 'attached', categoryUpdatedAt: res.updatedAt } : res;
 }
 
 export async function attachCategoryImage(db: Db, input: AttachCategoryImageInput): Promise<{ updatedAt: string; replayed: boolean }> {
   const token = assertToken(input.expectedUpdatedAt);
-  const categoryId = assertId(input.categoryId);
-  const imageId = assertId(input.imageId);
-  const path = `categories/${categoryId}/${imageId}.${input.ext}`;
-
-  const { data, error } = await loose(db).from('categories').select('id, image_path, updated_at').eq('id', categoryId).maybeSingle();
-  if (error) throw fromAdminPostgrest(error);
-  const cat = data as Row | null;
-  if (!cat) throw notFound();
-  if (cat.image_path === path) return { updatedAt: String(cat.updated_at), replayed: true };
-
-  await verifyObject(db, path, input.ext);
-  return setCategoryImage(db, categoryId, path, token);
+  return attachSingle(db, 'categories', input.categoryId, input.imageId, input.ext, (id, path) => setCategoryImage(db, id, path, token));
 }
