@@ -102,27 +102,34 @@ export function ReceiveForm({ variantId, sku, label, productName, onHand, idempo
           res = await receiveStockAction(null, entry.fd);
         } catch {
           // The receipt may or may not have reached the server: keep the key and offer a safe retry.
-          setReview(null);
-          setUnconfirmed(entry);
+          // Updates after an await leave the transition (React 19); re-enter it so the alert commits in the same
+          // render as pending=false, never next to a busy "Try again".
+          startTransition(() => {
+            setReview(null);
+            setUnconfirmed(entry);
+          });
           return;
         }
-        setReview(null);
-        if (!res.ok) {
-          const err = res.error;
-          const fields = err.fieldErrors ? Object.keys(err.fieldErrors).filter((k) => k in SERVER_FIELD) : [];
-          if (fields.length > 0) {
-            setErrors(Object.fromEntries(fields.map((k) => [k, SERVER_FIELD[k] as string])));
-            requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+        const result = res;
+        startTransition(() => {
+          setReview(null);
+          if (!result.ok) {
+            const err = result.error;
+            const fields = err.fieldErrors ? Object.keys(err.fieldErrors).filter((k) => k in SERVER_FIELD) : [];
+            if (fields.length > 0) {
+              setErrors(Object.fromEntries(fields.map((k) => [k, SERVER_FIELD[k] as string])));
+              requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+              return;
+            }
+            setFormError(
+              err.code === 'FORBIDDEN' ? t.forbidden : err.code === 'UNAUTHENTICATED' ? messages.adminCatalogue.sessionEnded : t.serverError,
+            );
             return;
           }
-          setFormError(
-            err.code === 'FORBIDDEN' ? t.forbidden : err.code === 'UNAUTHENTICATED' ? messages.adminCatalogue.sessionEnded : t.serverError,
-          );
-          return;
-        }
-        setUnconfirmed(null);
-        setSuccess({ quantity: entry.values.quantity, onHand: res.data.onHand, replayed: res.data.replayed });
-        moveFocus('heading');
+          setUnconfirmed(null);
+          setSuccess({ quantity: entry.values.quantity, onHand: result.data.onHand, replayed: result.data.replayed });
+          moveFocus('heading');
+        });
       } finally {
         inFlight.current = false;
       }

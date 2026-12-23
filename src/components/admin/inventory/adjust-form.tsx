@@ -310,26 +310,33 @@ export function AdjustForm(props: AdjustFormProps) {
           res = await adjustStockAction(null, entry.fd);
         } catch {
           // The adjustment may or may not have reached the server: keep the key and offer a safe retry.
+          // Updates after an await leave the transition (React 19); re-enter it so the alert commits in the same
+          // render as pending=false, never next to a busy "Try again".
+          startTransition(() => {
+            setReview(null);
+            setUnconfirmed(entry);
+          });
+          return;
+        }
+        const result = res;
+        startTransition(() => {
           setReview(null);
-          setUnconfirmed(entry);
-          return;
-        }
-        setReview(null);
-        setUnconfirmed(null);
-        if (!res.ok) {
-          refuse(res.error, entry);
-          return;
-        }
-        setErrors({});
-        setFigures({ onHand: res.data.onHand, reserved: res.data.reserved });
-        setSuccess({
-          values: entry.values,
-          onHand: res.data.onHand,
-          available: res.data.available,
-          replayed: res.data.replayed,
+          setUnconfirmed(null);
+          if (!result.ok) {
+            refuse(result.error, entry);
+            return;
+          }
+          setErrors({});
+          setFigures({ onHand: result.data.onHand, reserved: result.data.reserved });
+          setSuccess({
+            values: entry.values,
+            onHand: result.data.onHand,
+            available: result.data.available,
+            replayed: result.data.replayed,
+          });
+          moveFocus('heading');
+          router.refresh();
         });
-        moveFocus('heading');
-        router.refresh();
       } finally {
         inFlight.current = false;
       }
