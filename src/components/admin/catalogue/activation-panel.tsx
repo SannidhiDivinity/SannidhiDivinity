@@ -14,6 +14,7 @@ import { AlertIcon, CheckCircleIcon } from '@/components/ui/icons';
 import { useOptionalToast } from '@/components/ui/toast';
 import type { ProductReadiness, ProductVisibility } from '@/server/services/admin-catalogue';
 import { useRefresh } from './client-hooks';
+import { KitUsageWarning, type KitUsageState } from './kit-usage-notice';
 import { StatusBadge } from './status-badge';
 import { VisibilityLine } from './visibility-line';
 
@@ -29,6 +30,8 @@ export type ActivationPanelProps = {
   visibility: ProductVisibility;
   category: { id: string; name: string; parent: { id: string; name: string } | null };
   canEdit: boolean;
+  /** 04a AC-16 (store_admin only): kits using the product's variants, shown in the deactivate dialog. */
+  kitUsage?: KitUsageState;
 };
 
 function Check({ met, children }: { met: boolean; children: React.ReactNode }) {
@@ -41,7 +44,7 @@ function Check({ met, children }: { met: boolean; children: React.ReactNode }) {
   );
 }
 
-export function ActivationPanel({ productId, productName, isActive, updatedAt, readiness, visibility, category, canEdit }: ActivationPanelProps) {
+export function ActivationPanel({ productId, productName, isActive, updatedAt, readiness, visibility, category, canEdit, kitUsage }: ActivationPanelProps) {
   const [dialog, setDialog] = useState<'activate' | 'deactivate' | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState<ActionError | null>(null);
@@ -231,7 +234,9 @@ export function ActivationPanel({ productId, productName, isActive, updatedAt, r
             confirmLoadingText={t.saving}
             onConfirm={() => confirm(false)}
             onCancel={() => setDialog(null)}
-          />
+          >
+            {kitUsage ? <KitUsageWarning usage={kitUsage} /> : null}
+          </ConfirmDialog>
         </>
       ) : null}
     </section>

@@ -7,6 +7,7 @@ import { ProductForm } from '@/components/admin/catalogue/product-form';
 import { ProductPageHeader } from '@/components/admin/catalogue/product-page-header';
 import { messages } from '@/lib/i18n/messages/en';
 import type { AdminCategoryNode } from '@/server/services/admin-catalogue';
+import { readKitUsage } from '../../_lib/kit-usage';
 import { categoryChoices, isUuid, loadCategoryTree, loadProduct, productTitle, requireCatalogue } from '../../_lib/page';
 
 const t = messages.adminCatalogue;
@@ -36,6 +37,8 @@ export default async function ProductDetailsPage({ params }: Props) {
       tree = [];
     }
   }
+  // 04a AC-16: store_admin only, one read for every variant of the product (advisory; a failed read says so).
+  const usage = canEdit ? await readKitUsage(supabase, detail.variants.map((v) => v.id)) : null;
   const choices = categoryChoices(tree);
   if (canEdit && !choices.some((c) => c.id === product.categoryId)) {
     choices.push({ id: product.categoryId, label: category.name, hidden: !category.isActive || category.parent?.isActive === false });
@@ -51,6 +54,7 @@ export default async function ProductDetailsPage({ params }: Props) {
       visibility={detail.visibility}
       category={{ id: category.id, name: category.name, parent: category.parent ? { id: category.parent.id, name: category.parent.name } : null }}
       canEdit={canEdit}
+      kitUsage={usage?.state}
     />
   );
 

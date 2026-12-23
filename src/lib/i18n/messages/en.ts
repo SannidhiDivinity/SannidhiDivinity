@@ -1381,6 +1381,22 @@ export const messages = {
       conflictSaved: (actor: string, time: string) => `${actor} saved this tier at ${time}, after you opened it. Your changes are not saved yet.`,
       saveFailed: "We couldn't save the tier. Please try again.",
     },
+    // Tier editor copy Part B does not quote (tests/fixtures/admin-kits-editor.ts EDITOR, for the designer to confirm).
+    editor: {
+      unsaved: (parts: readonly string[]) => `Not saved: ${parts.join(', ')}`,
+      addedPart: (n: number) => `${n} ${n === 1 ? 'item' : 'items'} added`,
+      removedPart: (n: number) => `${n} removed`,
+      quantitiesPart: 'quantities changed',
+      pricePart: 'price changed',
+      detailsPart: 'details changed',
+      itemsCount: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`,
+      pricesChanged: (skus: string) =>
+        `Item prices changed after you opened this tier: ${skus}. The price check now uses today's prices. Check it, then save again.`,
+      eachOnly: (price: string) => `${price} each`,
+      qty: (n: string) => `Qty ${n}`,
+      summaryItem: (label: string, message: string) => `${label}: ${message}`,
+      lineQuantities: 'Item quantities',
+    },
     priceCheck: {
       intro: "Tiers whose price may need a look. Prices are checked against today's item prices, so a product price change can add a tier here.",
       discountWarning: 'Discount warning',

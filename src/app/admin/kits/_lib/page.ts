@@ -8,7 +8,7 @@ import { parseLenient, toListHref, type AdminSearchParams } from '@/lib/catalogu
 import { messages } from '@/lib/i18n/messages/en';
 import { KitListQuery } from '@/lib/validation/admin-kits';
 import { requireRole, staffViewer, type StaffCtx } from '@/server/auth/session';
-import { getKitAdmin, getPoojaAdmin, getTierAdmin, listPriceCheck } from '@/server/services/admin-kits';
+import { getKitAdmin, getKitDiscountLimit, getPoojaAdmin, getTierAdmin, listPriceCheck } from '@/server/services/admin-kits';
 import type { Db } from '@/server/supabase/server';
 
 export type { AdminSearchParams };
@@ -56,6 +56,18 @@ export async function attentionCount(db: Db): Promise<number | null> {
     return (await listPriceCheck(db, {})).total;
   } catch {
     return null;
+  }
+}
+
+/** The store default discount warning limit (Part A AC-13), used when the setting cannot be read. */
+export const DEFAULT_LIMIT_BP = 1500;
+
+/** The store's discount warning limit for the tier editor; a failed read falls back to the default (never throws). */
+export async function readLimitBp(db: Db): Promise<number> {
+  try {
+    return (await getKitDiscountLimit(db)).limitBp;
+  } catch {
+    return DEFAULT_LIMIT_BP;
   }
 }
 

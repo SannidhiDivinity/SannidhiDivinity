@@ -14,6 +14,7 @@ import { formatPaise } from '@/lib/catalogue/money';
 import { paiseToRupeesInput } from '@/lib/catalogue/rupees';
 import { messages } from '@/lib/i18n/messages/en';
 import { cn } from '@/lib/cn';
+import { readKitUsage } from '../../../../_lib/kit-usage';
 import { isUuid, loadProduct, productBase, requireCatalogue } from '../../../../_lib/page';
 import { staffViewer } from '@/server/auth/session';
 
@@ -44,6 +45,8 @@ export default async function EditVariantPage({ params }: Props) {
   const v = detail?.variants.find((x) => x.id === variantId);
   if (!detail || !v) notFound();
   const listPath = `${productBase(id)}/variants`;
+  // 04a AC-16: store_admin only, one read for this variant (advisory note under the price).
+  const usage = canEdit ? await readKitUsage(supabase, [v.id]) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -68,6 +71,7 @@ export default async function EditVariantPage({ params }: Props) {
           id={v.id}
           updatedAt={v.updatedAt}
           skuLocked={v.hasStockHistory}
+          kitUsage={usage?.state}
           values={{
             sku: v.sku,
             label: v.label,

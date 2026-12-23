@@ -10,6 +10,7 @@ import { useOptionalToast } from '@/components/ui/toast';
 import { messages } from '@/lib/i18n/messages/en';
 import { cn } from '@/lib/cn';
 import { useRefresh } from './client-hooks';
+import { KitUsageWarning, type KitUsageState } from './kit-usage-notice';
 
 const t = messages.adminCatalogue;
 
@@ -20,9 +21,11 @@ export type VariantToggleProps = {
   isActive: boolean;
   updatedAt: string;
   isLastActiveVariant: boolean;
+  /** 04a AC-16 (store_admin only): kits using this variant, shown in the deactivate dialog; absent → as before. */
+  kitUsage?: KitUsageState;
 };
 
-export function VariantToggle({ productId, variantId, sku, isActive, updatedAt, isLastActiveVariant }: VariantToggleProps) {
+export function VariantToggle({ productId, variantId, sku, isActive, updatedAt, isLastActiveVariant, kitUsage }: VariantToggleProps) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -95,6 +98,7 @@ export function VariantToggle({ productId, variantId, sku, isActive, updatedAt, 
         onCancel={() => setOpen(false)}
       >
         {isActive && isLastActiveVariant ? <p className="font-bold text-ink-900">{t.variant.lastVariantWarning}</p> : null}
+        {isActive && kitUsage ? <KitUsageWarning usage={kitUsage} /> : null}
       </ConfirmDialog>
     </>
   );
