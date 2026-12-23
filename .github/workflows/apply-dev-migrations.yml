@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       versions:
-        description: Pending migration versions to apply, space-separated and in order (e.g. 20261224000100 20261224000200)
+        description: Pending migration versions to apply, space-separated and in order (e.g. 20261224000100 20261224000200), or none to only re-run the post-checks and types comparison
         type: string
         required: true
       checks:
@@ -54,11 +54,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$INPUT_VERSIONS" =~ ^[0-9]{14}( [0-9]{14})*$ ]] || { echo "::error::versions must be 14-digit versions separated by single spaces"; exit 1; }
+          [[ "$INPUT_VERSIONS" =~ ^[0-9]{14}( [0-9]{14})*$ ]] || [ "$INPUT_VERSIONS" = none ] || { echo "::error::versions must be 14-digit versions separated by single spaces"; exit 1; }
           [[ "$INPUT_CHECKS" =~ ^[0-9]{2}[a-z]?-[a-z0-9-]+$ ]] || { echo "::error::checks must be a feature folder name such as 03b-stock-ops-pricing"; exit 1; }
           dir="sdlc/features/$INPUT_CHECKS/dev-checks"
           [ -f "$dir/pre.sql" ] && [ -f "$dir/post.sql" ] || { echo "::error::$dir/pre.sql and post.sql must both exist"; exit 1; }
-          for v in $INPUT_VERSIONS; do
+          [ "$INPUT_VERSIONS" = none ] || for v in $INPUT_VERSIONS; do
             ls supabase/migrations/"$v"_*.sql >/dev/null 2>&1 || { echo "::error::no migration file for $v"; exit 1; }
           done
           [ -n "$PROJECT_REF" ] || { echo "::error::the dev environment has no SUPABASE_PROJECT_REF variable"; exit 1; }
@@ -79,11 +79,15 @@ jobs:
               if (r == "" && l != "") print l; else if (l == "" && r != "") print "remote-only:" r
             }' evidence/migration-list-before.txt | paste -sd' ' -)
           echo "Pending: ${pending:-none}"
-          if [ "$pending" != "$INPUT_VERSIONS" ]; then
+          if [ "$INPUT_VERSIONS" = none ]; then
+            # Verify-only run: nothing may be pending, and nothing is pushed.
+            [ -z "$pending" ] || { echo "::error::versions is none but migrations are pending ($pending). Nothing was applied."; exit 1; }
+          elif [ "$pending" != "$INPUT_VERSIONS" ]; then
             echo "::error::Pending migrations ($pending) differ from the versions input ($INPUT_VERSIONS). Nothing was applied."
             exit 1
+          else
+            supabase db push --remote --dry-run | tee evidence/push-dry-run.txt
           fi
-          supabase db push --remote --dry-run | tee evidence/push-dry-run.txt
 
       - name: Pre-checks (read only)
         shell: bash
@@ -93,12 +97,14 @@ jobs:
           q scripts/dev-db/row-counts.sql > evidence/row-counts-before.json
           jq -c '.[]' evidence/row-counts-before.json
           q scripts/dev-db/ledger-drift.sql > evidence/ledger-drift-before.json
-          q "$CHECK_DIR/pre.sql" > evidence/pre-checks.json
+          # pre.sql describes the database before the feature's migrations, so a verify-only run skips it.
+          if [ "$INPUT_VERSIONS" = none ]; then echo '[]' > evidence/pre-checks.json; else q "$CHECK_DIR/pre.sql" > evidence/pre-checks.json; fi
           cat evidence/pre-checks.json
           [ "$(jq length evidence/ledger-drift-before.json)" = 0 ] || { echo "::error::stock ledger drift is not empty before the push"; exit 1; }
           [ "$(jq length evidence/pre-checks.json)" = 0 ] || { echo "::error::pre-checks failed; nothing was applied"; exit 1; }
 
       - name: Apply (changes the dev database)
+        if: env.INPUT_VERSIONS != 'none'
         run: supabase db push --remote --yes
 
       - name: Post-checks (read only)
@@ -123,7 +129,13 @@ jobs:
           cat evidence/post-checks.json
           [ "$(jq length evidence/post-checks.json)" = 0 ] || { echo "::error::post-checks failed"; fail=1; }
           supabase gen types typescript --remote > evidence/dev-types.ts
-          diff -u src/types/database.ts evidence/dev-types.ts > evidence/types.diff || { echo "::error::generated types differ from src/types/database.ts"; fail=1; }
+          if ! diff -u src/types/database.ts evidence/dev-types.ts > evidence/types.diff; then
+            echo "::error::generated types differ from src/types/database.ts"
+            # Types describe the schema, which is already public in supabase/migrations; print the diff so it can be
+            # read without downloading the artifact. Capped so a huge diff cannot flood the log.
+            head -c 20000 evidence/types.diff
+            fail=1
+          fi
           exit $fail
 
       - name: Summary
