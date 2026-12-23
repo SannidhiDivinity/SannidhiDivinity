@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CATALOGUE_TABLES, SEED_LEDGER } from '../../fixtures/catalogue';
+import { KIT_TABLES } from '../../fixtures/kits';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const seed = (): string => readFileSync(join(ROOT, 'supabase/seed.sql'), 'utf8');
@@ -41,7 +42,9 @@ describe('supabase/seed.sql fixture catalogue (static)', () => {
     expect(sql).not.toMatch(/\b(auth\.users|public\.profiles|public\.staff_roles|public\.audit_log)\b/i);
     expect(sql).not.toMatch(/sannidhi\.stock_write/);
     const tables = [...sql.matchAll(/insert\s+into\s+public\.(\w+)/gi)].map((m) => m[1]);
-    for (const t of tables) expect(CATALOGUE_TABLES as readonly string[], t).toContain(t);
+    // 04a FR-12 (Raja approved this test change, 2026-12-23, spec S7 / Part C §6 #6): the kit section may also insert
+    // into the kit tables.
+    for (const t of tables) expect([...CATALOGUE_TABLES, ...KIT_TABLES] as readonly string[], t).toContain(t);
   });
 
   it('FR-9 every image path is fixtures/<name>.svg with a committed hand-made 800×800 placeholder', () => {

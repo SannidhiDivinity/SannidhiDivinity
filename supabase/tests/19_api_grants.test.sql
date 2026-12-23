@@ -18,7 +18,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_temp;
-select plan(57);
+select plan(78);
 
 -- ===== expected matrix (§2), copied literally =====
 create temp table p19_tables (name text primary key, expected text[] not null) on commit drop;
@@ -36,7 +36,17 @@ insert into p19_tables values
   ('product_images',   array['authenticated:SELECT', 'authenticated:INSERT', 'authenticated:UPDATE', 'authenticated:DELETE',
                              'service_role:SELECT', 'service_role:INSERT', 'service_role:UPDATE', 'service_role:DELETE']),
   ('inventory_levels', array['authenticated:SELECT', 'service_role:SELECT']),
-  ('stock_movements',  array['authenticated:SELECT', 'service_role:SELECT']);
+  ('stock_movements',  array['authenticated:SELECT', 'service_role:SELECT']),
+  -- 04a AC-31 (Raja approved this test change, 2026-12-23, spec S7 / Part C §6 #1): six kit tables, no DELETE.
+  ('store_settings',   array['authenticated:SELECT', 'authenticated:UPDATE', 'service_role:SELECT', 'service_role:UPDATE']),
+  ('pooja_types',      array['authenticated:SELECT', 'authenticated:INSERT', 'authenticated:UPDATE',
+                             'service_role:SELECT', 'service_role:INSERT', 'service_role:UPDATE']),
+  ('poojas',           array['authenticated:SELECT', 'authenticated:INSERT', 'authenticated:UPDATE',
+                             'service_role:SELECT', 'service_role:INSERT', 'service_role:UPDATE']),
+  ('kits',             array['authenticated:SELECT', 'authenticated:INSERT', 'authenticated:UPDATE',
+                             'service_role:SELECT', 'service_role:INSERT', 'service_role:UPDATE']),
+  ('kit_tiers',        array['authenticated:SELECT', 'service_role:SELECT']),
+  ('kit_tier_components', array['authenticated:SELECT', 'service_role:SELECT']);
 
 -- column-only grants (attacl), as 'table.column:grantee:PRIVILEGE'
 create temp table p19_columns (entry text primary key) on commit drop;
@@ -75,6 +85,24 @@ insert into p19_functions values
   ('admin_low_stock(stock_status, integer, integer)',                   array['authenticated']),
   ('bulk_price_preview(text, uuid, boolean, text, bigint, boolean)',    array['authenticated']),
   ('bulk_price_apply(text, bigint, boolean, uuid[], bigint[], bigint[], uuid)', array['authenticated']),
+  -- 04a AC-31 (Raja approved this test change, 2026-12-23, spec S7 / Part C §6 #1): two writes and seven admin reads
+  -- authenticated only; six public kit and pooja reads for anon, authenticated and service_role.
+  ('save_kit_tier(uuid, uuid, timestamp with time zone, text, text, text, text, integer, boolean, text, bigint, text, bigint, jsonb)',
+                                                                        array['authenticated']),
+  ('set_kit_tier_active(uuid, boolean, timestamp with time zone)',     array['authenticated']),
+  ('admin_kits(text, boolean, uuid, boolean, integer, integer)',        array['authenticated']),
+  ('admin_kit_tiers(uuid)',                                             array['authenticated']),
+  ('admin_kit_tier_lines(uuid)',                                        array['authenticated']),
+  ('admin_kit_tier_preview(uuid, text, bigint, text, bigint, jsonb)',   array['authenticated']),
+  ('admin_kit_price_check(text, integer, integer)',                     array['authenticated']),
+  ('admin_kit_usage(uuid[])',                                           array['authenticated']),
+  ('admin_kit_variant_search(text, integer)',                           array['authenticated']),
+  ('catalogue_offerings()',                                             array['anon', 'authenticated', 'service_role']),
+  ('catalogue_pooja_types()',                                           array['anon', 'authenticated', 'service_role']),
+  ('catalogue_poojas(text, integer, integer)',                          array['anon', 'authenticated', 'service_role']),
+  ('catalogue_pooja(text)',                                             array['anon', 'authenticated', 'service_role']),
+  ('catalogue_kits(text, integer, integer)',                            array['anon', 'authenticated', 'service_role']),
+  ('catalogue_kit(text)',                                               array['anon', 'authenticated', 'service_role']),
   ('set_updated_at()',                                                  '{}'::text[]),
   ('audit_log_block_mutation()',                                        '{}'::text[]),
   ('handle_new_user()',                                                 '{}'::text[]),
@@ -115,7 +143,7 @@ create function pg_temp.function_grants(p_sig text) returns text[] language sql 
     from pg_temp.public_functions() f, aclexplode(coalesce(f.acl, acldefault('f', f.owner))) a
    where f.sig = p_sig and a.privilege_type = 'EXECUTE' and pg_temp.is_api(a.grantee) $$;
 
--- ===== (a) table privileges: exact set per relation (9) + no unlisted relation (1) =====
+-- ===== (a) table privileges: exact set per relation (15) + no unlisted relation (1) =====
 select is(pg_temp.table_grants(t.name), pg_temp.sorted(t.expected),
           'FIX-GRANTS (a) ' || t.name || ' grants exactly ' || array_to_string(pg_temp.sorted(t.expected), ', '))
   from p19_tables t order by t.name;
@@ -135,7 +163,7 @@ select is(
   (select pg_temp.sorted(array_agg(entry)) from p19_columns),
   'FIX-GRANTS (b) the only column-level grants are UPDATE(display_name, preferred_locale) on profiles');
 
--- ===== (c) function EXECUTE: exact grantees per function (31) + no unlisted function (1) =====
+-- ===== (c) function EXECUTE: exact grantees per function (46) + no unlisted function (1) =====
 select is(pg_temp.function_grants(f.sig), pg_temp.sorted(f.expected),
           'FIX-GRANTS (c) ' || f.sig || ' executable by exactly ['
             || array_to_string(pg_temp.sorted(f.expected), ', ') || ']')

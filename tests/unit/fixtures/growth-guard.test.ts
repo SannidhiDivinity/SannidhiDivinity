@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CATALOGUE_TABLES } from '../../fixtures/catalogue';
+import { KIT_TABLES } from '../../fixtures/kits';
 import {
   assertNoGrowth,
   CATALOGUE_GUARDED_TABLES,
@@ -11,6 +12,7 @@ import {
   findGrowth,
   GUARDED_TABLES,
   HOSTED_GUARDED_TABLES,
+  KIT_GUARDED_TABLES,
   type RowCounts,
 } from '../../fixtures/growth-guard';
 
@@ -65,13 +67,16 @@ describe('growth guard (zero-growth rule 4)', () => {
 
 // 02 step 17 — AC-32: the hosted guard also covers the six catalogue tables. The 01 identity set above
 // (GUARDED_TABLES, default of countRows/findGrowth/assertNoGrowth) is unchanged; hosted runs use
-// HOSTED_GUARDED_TABLES = identity + catalogue, passed explicitly by e2e/global-setup.ts and global-teardown.ts.
+// HOSTED_GUARDED_TABLES = identity + catalogue (+ the six 04a kit tables, AC-33: Raja approved this test change,
+// 2026-12-23, spec S7 / Part C §6 #5), passed explicitly by e2e/global-setup.ts and global-teardown.ts.
 describe('growth guard 02: catalogue tables (AC-32)', () => {
-  const all = { ...base, categories: 11, products: 43, product_variants: 77, product_images: 60, inventory_levels: 77, stock_movements: 71 };
+  const all = { ...base, categories: 11, products: 43, product_variants: 77, product_images: 60, inventory_levels: 77, stock_movements: 71,
+                store_settings: 1, pooja_types: 3, poojas: 4, kits: 3, kit_tiers: 6, kit_tier_components: 35 };
 
-  it('AC-32 HOSTED_GUARDED_TABLES = the 01 identity tables + the six catalogue tables', () => {
-    expect([...HOSTED_GUARDED_TABLES].sort()).toEqual([...GUARDED_TABLES, ...CATALOGUE_TABLES].sort());
+  it('AC-32 / 04a AC-33 HOSTED_GUARDED_TABLES = the 01 identity tables + the six catalogue tables + the six kit tables', () => {
+    expect([...HOSTED_GUARDED_TABLES].sort()).toEqual([...GUARDED_TABLES, ...CATALOGUE_TABLES, ...KIT_TABLES].sort());
     expect([...CATALOGUE_GUARDED_TABLES].sort()).toEqual([...CATALOGUE_TABLES].sort());
+    expect([...KIT_GUARDED_TABLES].sort()).toEqual([...KIT_TABLES].sort());
   });
 
   it.each([...CATALOGUE_TABLES])('AC-32 growth of %s fails the hosted guard', (table) => {
@@ -80,12 +85,12 @@ describe('growth guard 02: catalogue tables (AC-32)', () => {
     expect(() => assertNoGrowth(all, after, HOSTED_GUARDED_TABLES)).toThrow(new RegExp(`${table} grew by 1`));
   });
 
-  it('AC-32 equal counts across all nine tables pass', () => {
+  it('AC-32 equal counts across all fifteen tables pass', () => {
     expect(() => assertNoGrowth(all, { ...all }, HOSTED_GUARDED_TABLES)).not.toThrow();
   });
 
   it('AC-32 a baseline without catalogue counts (e.g. dev before the 02 push) fails closed', () => {
-    expect(findGrowth(base, all, HOSTED_GUARDED_TABLES)).toHaveLength(CATALOGUE_TABLES.length);
+    expect(findGrowth(base, all, HOSTED_GUARDED_TABLES)).toHaveLength(CATALOGUE_TABLES.length + KIT_TABLES.length);
   });
 
   it('AC-32 countRows counts exactly the tables it is given (exact, head-only)', async () => {
