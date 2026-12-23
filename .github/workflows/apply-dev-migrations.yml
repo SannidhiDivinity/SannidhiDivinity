@@ -91,6 +91,7 @@ jobs:
           set -euo pipefail
           q() { supabase db query --remote --read-only --agent no -o json -f "$1"; }
           q scripts/dev-db/row-counts.sql > evidence/row-counts-before.json
+          jq -c '.[]' evidence/row-counts-before.json
           q scripts/dev-db/ledger-drift.sql > evidence/ledger-drift-before.json
           q "$CHECK_DIR/pre.sql" > evidence/pre-checks.json
           cat evidence/pre-checks.json
@@ -114,6 +115,7 @@ jobs:
             }' evidence/migration-list-after.txt)
           [ -z "$drift" ] || { echo "::error::migration drift after the push: $drift"; fail=1; }
           q scripts/dev-db/row-counts.sql > evidence/row-counts-after.json
+          jq -c '.[]' evidence/row-counts-after.json
           diff evidence/row-counts-before.json evidence/row-counts-after.json || { echo "::error::row counts changed during the run"; fail=1; }
           q scripts/dev-db/ledger-drift.sql > evidence/ledger-drift-after.json
           [ "$(jq length evidence/ledger-drift-after.json)" = 0 ] || { echo "::error::stock ledger drift is not empty after the push"; fail=1; }
