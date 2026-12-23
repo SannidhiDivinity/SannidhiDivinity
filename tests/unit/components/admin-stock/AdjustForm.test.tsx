@@ -13,7 +13,9 @@
 //   * Built like the 03a ReceiveForm: key held in state from the first render (a re-render with a new
 //     `idempotencyKey` prop never swaps it), Review → ConfirmDialog → ONE adjustStockAction(null, fd) call
 //     (in-flight guard: a double click sends once), a thrown call → FormAlert ADJUST.unconfirmed + "Try again"
-//     re-sending the SAME FormData/key; "Adjust again" → fresh key, empty form, focus on the first "Change" radio.
+//     re-sending the SAME FormData/key; the alert and an idle, enabled "Try again" appear in the SAME commit (never
+//     the alert beside a busy "Try again Saving…": state set after `await` inside startTransition must itself be
+//     wrapped in startTransition so it commits with the pending flag's reset); "Adjust again" → fresh key, empty form, focus on the first "Change" radio.
 //   * The <form> also carries a no-JS path (Part B §4 "Without JS, all seven options show and the server validates
 //     the pair"): field names exactly variantId, direction ('down'|'up'), quantity, reasonCode (code), note,
 //     expectedOnHand, idempotencyKey (hidden inputs for variantId, expectedOnHand, idempotencyKey). The SERVER render
@@ -569,6 +571,36 @@ describe('Part B §4 refusals keep values and key (AC-3, AC-5, A11Y-7)', () => {
     expect(sentFields(1)).toEqual(sentFields(0));
     expect(sentFields(1).idempotencyKey).toBe('k-1');
     expect(norm((await resultBox()).textContent)).toContain(ADJUST.replayed);
+  });
+
+  // Regression for the 2026-12-23 flake of the test above (plan.md session log "AdjustForm lost-response flake").
+  // Every DOM state between the confirm click and the settled screen is recorded; no state may show the
+  // "We couldn't confirm…" alert next to a busy/disabled "Try again" (name "Try again Saving…"). Such a state means
+  // the alert committed before the transition's pending flag cleared, so a user (or screen reader, told "Try again"
+  // by the alert) meets a dead button.
+  it('AC-4 / A11Y-10 a lost response: the alert never appears while "Try again" is still busy or disabled', async () => {
+    adjustStockAction.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    mount();
+    const dialog = await openDialog('down', '4', 'expired');
+    const bad: string[] = [];
+    const check = () => {
+      if (!norm(document.body.textContent).includes(ADJUST.unconfirmed)) return;
+      for (const b of document.querySelectorAll('button')) {
+        if (!norm(b.textContent).startsWith(ADJUST.tryAgain)) continue;
+        if (b.disabled || b.getAttribute('aria-busy') === 'true') bad.push(norm(b.textContent));
+      }
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    try {
+      fireEvent.click(confirmIn(dialog, 'down'));
+      const retry = await screen.findByRole('button', { name: ADJUST.tryAgain }, { timeout: 3000 });
+      await waitFor(() => expect(retry).toBeEnabled(), { timeout: 3000 });
+      check();
+    } finally {
+      observer.disconnect();
+    }
+    expect(bad, 'states where the unconfirmed alert showed a busy "Try again"').toEqual([]);
   });
 
   it.each([
