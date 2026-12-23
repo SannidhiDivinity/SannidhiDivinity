@@ -32,8 +32,8 @@ UX choices adopted from Part B §18: new tiers start inactive and can be activat
 
 ---
 # Part A — Technical (architect)
-Feature: 04a-poojas-kits · Author: Claude (architect) for Raja · Status: draft for review · Date: 2026-12-23
-Inputs: intent.md (approved 2026-12-23, Q1–Q4 option (a)), .contract.md, Part B (designer draft, read 2026-12-23 and reconciled below), architecture.md, REVIEW.md, every migration to `20261224000200`, `src/server/services/*`, `src/lib/validation/*`, `src/server/http/errors.ts`, `src/lib/auth/permissions.ts`, 03b spec Part A (format).
+Feature: 04a-poojas-kits · Author: Claude (architect) for Raja · Status: approved with the spec · Date: 2026-12-23
+Inputs: intent.md (approved 2026-12-23, Q1–Q4 option (a)), the shared contract (since deleted), Part B (designer draft, read 2026-12-23 and reconciled below), architecture.md, REVIEW.md, every migration to `20261224000200`, `src/server/services/*`, `src/lib/validation/*`, `src/server/http/errors.ts`, `src/lib/auth/permissions.ts`, 03b spec Part A (format).
 Locks: needs the **schema lock** and the **architecture lock** (roadmap: both free) [Certain]. The planner claims them before build.
 Principals as 02/03a: **anon**, **customer** (signed in, no role), **SA** store_admin, **IO** inventory_operator, **FO**, **PC**, **PR**, **service_role**. Money: integer paise in Postgres and services, rupees in the UI. All write ACs are `@writes` (throwaway stacks only).
 Decisions for Raja are D1–D8 in §12 (conflicts in §11); every AC below already implements the recommendation. Validation of the SQL: §4.6.
@@ -402,7 +402,10 @@ create function private.kit_tier_quotes(p_tier_ids uuid[], p_draft jsonb default
 returns table (tier_id uuid, included_count integer, optional_count integer, items_total_paise bigint,
                mrp_total_paise bigint, price_paise bigint, saving_paise bigint, discount_bp integer,
                price_check text, available_kits integer, stock_status public.stock_status)
-language sql stable set search_path = '' as $$
+language plpgsql stable set search_path = '' set plan_cache_mode = force_custom_plan as $$
+#variable_conflict use_column
+begin
+  return query
   with dk as (select coalesce(p_tier_ids[1], '00000000-0000-0000-0000-000000000000'::uuid) as id),
   t as (
     select kt.id, kt.pricing_mode, kt.fixed_price_paise, kt.discount_type, kt.discount_value
@@ -437,12 +440,12 @@ language sql stable set search_path = '' as $$
            coalesce(min(lv.kits) filter (where lv.role = 'included'), 0)::integer as kits
     from t left join lv on lv.tier_id = t.id
     group by t.id, t.pricing_mode, t.fixed_price_paise, t.discount_type, t.discount_value
+  ), ap as (   -- price once per tier (offset 0 keeps the planner from copying the call into each use)
+    select a.*, private.kit_price(a.pricing_mode, a.fixed_price_paise, a.discount_type, a.discount_value, a.items) as price
+    from agg a offset 0
   ), q as (
-    select a.*, private.kit_price(a.pricing_mode, a.fixed_price_paise, a.discount_type, a.discount_value, a.items) as price,
-           (a.inc = 0 or private.kit_price(a.pricing_mode, a.fixed_price_paise, a.discount_type, a.discount_value, a.items) < 100
-            or private.kit_price(a.pricing_mode, a.fixed_price_paise, a.discount_type, a.discount_value, a.items) > a.mrp)
-             as blocked
-    from agg a
+    select ap.*, (ap.inc = 0 or ap.price < 100 or ap.price > ap.mrp) as blocked
+    from ap
   )
   select q.id, q.inc, q.opt, q.items, q.mrp, q.price, greatest(q.items - q.price, 0),
          case when q.items > 0 then ((q.items - q.price) * 10000 / q.items)::integer end,
@@ -450,8 +453,8 @@ language sql stable set search_path = '' as $$
                                  (select s.kit_discount_warn_bp from public.store_settings s limit 1)),
          case when q.blocked then 0 else q.kits end,
          (array['in_stock', 'low_stock', 'out_of_stock']::public.stock_status[])[(case when q.blocked then 2 else q.rnk end) + 1]
-  from q
-$$;
+  from q;
+end $$;
 
 -- Fixed or calculated tier price split over its included lines in proportion to price × quantity, to the exact
 -- paise (largest remainder; ties by line order). For 05 order lines and GST (intent "things to know" 2).
@@ -1221,6 +1224,7 @@ Run on a throwaway **PostgreSQL 16.16** cluster under `/tmp` (no Docker; minimal
 - Grant check: no private function executable by an API role; the 15 functions and 6 tables have exactly the §4.3 grants; every public definer function sets `search_path` [Certain].
 - Races on two sessions (one run each, not ×20): save vs uncommitted price edit → save waited ≈ 2 s, then `PRICES_CHANGED`; save holding locks → price edit waited ≈ 1.4 s, then succeeded; kit activation vs default-tier deactivation in both orders → consistent end states, no deadlock [Certain for these runs; ×20 and `bulk_price_apply` (AC-35 d) not run].
 - Rollback: refused with kit rows present (`ROLLBACK_BLOCKED`); on an empty database it restores a schema byte-identical to the pre-migration `pg_dump --schema-only`, and the migration re-applies cleanly [Certain].
+- **Amendment A1 (architect, plan review 2026-12-23):** `kit_tier_quotes` is plpgsql with `plan_cache_mode = force_custom_plan` and computes the price once per tier. Same signature and results (3,030 saved outputs and 600 drafts compared, 0 differences; 75 assertions pass). On the 5,077-variant volume seed with 300 kits, `catalogue_kits` p95 fell from 143–287 ms to 56–93 ms (PG 16 sandbox; CI decides).
 - Timing on 300 kits × 3 tiers × 15 lines (seed volume only, not the 5k-variant perf seed): `catalogue_kits` 33–45 ms before the merge edit (≈ 165 ms after), `catalogue_kit` ≈ 11 ms [Likely indicative only].
 - Orchestrator re-run after two merge edits (`catalogue_kits` prices every active tier; `kit_lines_json` hides SKU, price and image of items not visible on the shop): migrations + seed + the 75 assertions pass again on PG 16; an out-of-stock shown-first tier beside an in-stock tier lists the kit as in stock with the in-stock price. A second re-run covers the hand-over from an inactive default tier, the "From" rule and the byte-identical rollback. `catalogue_kits` on 300 kits × 3 tiers × 15 items now takes about 165 ms (it quotes every tier, not one per kit), against the 300 ms gate [Certain for this sandbox; CI decides].
 - Not run: pgTAP suites, `npm run test:db` / `test:e2e` / unit tests, PG 17, the Supabase CLI stack, the perf job, Storage.
@@ -1460,7 +1464,7 @@ Not rendered at all: no disabled button, no "Coming soon" stand-in, no empty slo
 | 03a product details, variants list, variant edit | Kit usage warning (§14) | SA (IO sees nothing new) |
 Unknown or malformed admin ids → admin 404; a tier id that belongs to another kit → admin 404. The 403 page is the 01 AccessDenied content.
 
-**Storefront nav** (`nav-items.ts`): "Pooja Kits" → `/kits` and "Poojas" → `/poojas` become links **only when** at least one kit / pooja is visible on the shop; otherwise they keep today's "Coming soon" badge with no link [Certain: contract]. Current-item underline on `/kits*` and `/poojas*`. The decision is made on the server with the same 60 s cache as the catalogue, so merging 04a with no active kit changes nothing a customer sees [Likely].
+**Storefront nav** (`nav-items.ts`): "Pooja Kits" → `/kits` and "Poojas" → `/poojas` become links **only when** at least one kit / pooja is visible on the shop; otherwise they keep today's "Coming soon" badge with no link [Certain: contract]. Current-item underline on `/kits*` and `/poojas*`. The decision is made on the server on each request (Part A AC-20), so merging 04a with no active kit changes nothing a customer sees [Likely].
 
 **URL state.** `/poojas`: `type` (pooja type slug, omitted = all), `page`. `/kits`: `page`. `/kits/[slug]`: `tier`. Admin lists: `q`, `status` ∈ `active|inactive`, `pooja` (kit list), `page`; price check: `show` (§11). All GET; invalid values are ignored; a page past the last renders the last.
 
