@@ -1,9 +1,9 @@
 # Spec: Poojas and ready-made kits (04a)
-Intent: ./intent.md (approved 2026-12-23) · Status: draft, waiting for Raja · Date: 2026-12-23
+Intent: ./intent.md (approved 2026-12-23) · Status: approved (Raja, 2026-12-23 20:22 UTC, S1–S9 as recommended, including the six test changes of Part C §6 and the architecture rows of Part A §8) · Date: 2026-12-23
 Parts: §0 decisions (this page) · A technical (architect) · B screens (designer) · C tests (tester). Where parts differ, AC text wins, then Part B copy.
 Not built: nothing in this document exists in the code yet. The database design was run on a throwaway PostgreSQL 16; CI on PostgreSQL 17 is still to come.
 
-## §0 Decisions for Raja (recommendation first)
+## §0 Decisions for Raja (approved 2026-12-23 as recommended)
 | # | Decision | Recommended | Alternative and its cost |
 |---|---|---|---|
 | S1 | A product's MRP drops, so a kit's price is now above the MRP total of its items | Stop selling that tier (shows "Out of stock") and list it first in the price check. The product edit always goes through. | Keep selling and only flag it: customers could be charged above MRP |
