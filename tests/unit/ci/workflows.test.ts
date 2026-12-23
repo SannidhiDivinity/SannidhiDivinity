@@ -557,6 +557,20 @@ describe('regression.yml (spec §6.6, AC-33, C8, C9)', () => {
     expect(regStepIndex(name, /regression:summary/)).toBeLessThan(regStepIndex(name, /actions\/upload-artifact@v4/));
   });
 
+  // Playwright errors print request headers (bypass secret, session cookies), and evidence is widely readable.
+  it.each(['e2e-hosted', 'smoke'])('%s redacts the log and the evidence, and uploads nothing if redaction fails', (name) => {
+    const run = regSteps(name).find((x) => /playwright test|npm run test:smoke/.test(String(x.run ?? '')));
+    expect(String(run?.run)).toMatch(/2>&1 \| npx tsx scripts\/redact-evidence\.ts --stream/);
+    // `shell: bash` runs with -o pipefail, so a failing suite still fails the step.
+    expect(run?.shell).toBe('bash');
+    const redact = regSteps(name).find((x) => /redact-evidence\.ts test-results/.test(String(x.run ?? '')));
+    expect(String(redact?.run)).toMatch(/redact-evidence\.ts test-results playwright-report \|\| rm -rf test-results playwright-report/);
+    expect(String(redact?.if ?? '')).toMatch(/always\(\)/);
+    const at = regStepIndex(name, /redact-evidence\.ts test-results/);
+    expect(at).toBeGreaterThan(regStepIndex(name, /regression:summary/));
+    expect(at).toBeLessThan(regStepIndex(name, /actions\/upload-artifact@v4/));
+  });
+
   // ---- notify -------------------------------------------------------------------------------------------
   it('AC-33 notify runs only when a scheduled run failed, after every other job', () => {
     const j = regJob('notify');
