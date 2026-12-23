@@ -798,3 +798,12 @@ Done = six verification commands green in CI on the PR's last commit + `perf` gr
   - [Likely] `--list` reflects shard assignment exactly as the run does (same `filterForShard` path); run order (teardown after parallel projects) is not covered by `--list` and stays covered only by the builder's /tmp check and CI.
   - [Uncertain] SHARDS = 3 is hard-coded to match ci.yml `--shard=${{ matrix.shard }}/3`; changing the matrix size means updating this constant.
 - Next: orchestrator commits with the builder's config change as one `test:`/`build:` pair and reruns CI.
+
+### 2026-12-23 (orchestrator · merge)
+- Done: PR 9 squash-merged as 02d13bc after an all-green CI run on b0473d4. That run covered quality, db, perf and e2e 1/2/3, with 0 failed and 0 flaky. Raja approved the merge on the card. Roadmap: 03b shipped and locks released.
+- Open follow-ups:
+  - The idempotency key length cap (reviewer #10).
+  - Bulk replay should compare the rule (#9).
+  - 03a busy-region opacity (#13).
+  - Decide whether a success box for no-JS adjust is needed before R1.
+- Next step: apply the 03b migrations to dev using deploy-dev.md, only with Raja's OK and after 03a is on dev.
