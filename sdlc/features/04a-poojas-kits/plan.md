@@ -1,7 +1,7 @@
 # Plan: Poojas and ready-made kits (04a)
 Active feature: **04a-poojas-kits**. Branch `claude/project-thread-qutis6` is fixed by the session, so the CLAUDE.md branch rule cannot find this folder: every role prompt names it, and so does the PR title.
-Spec: ./spec.md · Intent: ./intent.md · Status: **draft** (architect and tester review applied; waiting for Raja's plan gate) · Date: 2026-12-23
-Approvals so far: intent (Raja, 2026-12-23 19:21 UTC, Q1–Q4 (a)); spec (Raja, 2026-12-23 20:22 UTC, "Approve S1 to S9": every recommendation, the six approved-test edits of Part C §6 (S7) and the architecture rows of Part A §8 (S8)). Plan gate: pending.
+Spec: ./spec.md · Intent: ./intent.md · Status: **approved** (Raja, 2026-12-23 20:50 UTC, decision card "Approve and start building") · Date: 2026-12-23
+Approvals so far: intent (Raja, 2026-12-23 19:21 UTC, Q1–Q4 (a)); spec (Raja, 2026-12-23 20:22 UTC, "Approve S1 to S9": every recommendation, the six approved-test edits of Part C §6 (S7) and the architecture rows of Part A §8 (S8)). Plan gate: approved 2026-12-23 20:50 UTC, including P10 (fourth e2e shard and the two extra approved-test edits).
 Locks: 04a needs the **schema lock** and the **architecture lock**. PR 20 (roadmap only) splits row 04 and claims both; it must be merged by Raja before step 2.
 Precedence: AC text, then Part B copy (spec header); spec "Problems found and fixed" and Part C §8 (K1–K6, as resolved) override older wording. Error codes: Part A §3. SQL: Part A §4.2 verbatim.
 Sandbox: no Docker. Local proof = `npm run lint`, `typecheck`, `test`, `build`, plus applying all migrations + `seed.sql` to a throwaway PostgreSQL 16 under /tmp (minimal role/auth stub, as in spec §4.6) and running plain-SQL checks. pgTAP (`test:db`), DBM, e2e and perf are proven only by CI on the pull request (ephemeral Supabase CLI stacks, PG 17). A step whose proof names CI is not done until that CI run is green.
@@ -40,8 +40,8 @@ One migration and one rollback, spec §4.2 / §4.4 verbatim, built per P1. No ex
 ## Steps
 Each step: tester writes the listed tests first and logs the expected red reason per file (03b red-first protocol, incl. negative controls run once against a throwaway reference); builder implements until green; max 3 fix attempts, then `Blocked - needs <role>`. "Verify" = all six verification commands, with `test:db` / `test:e2e` / perf from CI as stated. **Push** = push the branch for a CI run at the end of the step instead of waiting for the end. ∥ = may run in parallel with the named step (no shared files).
 
-- [ ] 1. **Gate (orchestrator, tester).** Raja's plan approval logged (wording, time). PR 20 merged by Raja (roadmap split, locks). Main merged into the branch. Tester logs the authority for the approved-test edits: six from S7, two from P10. — tests first: none — proof: session-log entry; roadmap on main shows both locks at 04a. **Blocks all other steps.**
-- [ ] 2. **Architecture rows (architect).** Add the six Part A §8 rows to architecture.md's decision log (04a holds the lock). — tests first: none (docs) — proof: docs-only diff; reviewer compares with §8. ∥ 3.
+- [x] 1. **Gate (orchestrator, tester).** Raja's plan approval logged (wording, time). PR 20 merged by Raja (roadmap split, locks). Main merged into the branch. Tester logs the authority for the approved-test edits: six from S7, two from P10. — tests first: none — proof: session-log entry; roadmap on main shows both locks at 04a. **Blocks all other steps.**
+- [x] 2. **Architecture rows (architect).** Add the six Part A §8 rows to architecture.md's decision log (04a holds the lock). — tests first: none (docs) — proof: docs-only diff; reviewer compares with §8. ∥ 3.
 - [ ] 3. **CI and dev-apply infrastructure.** Fourth e2e shard (P10); generated-types copy in `check-db-types.sh` (P3); `apply-dev-migrations.yml` (filtered after-counts, raw list kept, Part C §3.4 G2), ci.yml perf filter lines (§4.5, plus `src/components/kits/**` and `src/components/admin/kits/**`), `dev-checks/pre.sql` (kit tables absent, baseline counts, drift 0) and `post.sql` (six tables present and empty except one `store_settings` row, grants as §4.3, never calls a write function). — tests first: `tests/unit/ci/kits-ci.test.ts` (filter and evidence file; perf paths; `save_kit_tier|set_kit_tier_active` forbidden in dev-check SQL); gated P10 edits; `apply-dev-migrations.test.ts` unchanged (each dev-check file is one SELECT without write, grant or `do` keywords; grants are read with `has_*_privilege`) — proof: `npm run test`, lint, typecheck. **Push**: open the draft PR; CI green on four shards. Out of scope: running the dev-apply workflow. ∥ 2.
 - [ ] 4. **DB-1: tables, triggers, price core, RLS** (P1 group 1; `kit_tier_quotes` as amended by A1). Test rows are built in FR-12 order (insert inactive, lines, activate tier, set default, activate kit) so step 5's guards do not turn them red. — tests first: `37_kits_schema` (AC-1–3 schema, CHECKs, `NEW_ROW_INACTIVE`, image path, composite FKs, no DELETE grant); `38_kit_price_core` (AC-6 every example via `private.kit_price`, shape CHECK, no float; AC-13 order and exact limit; AC-36 allocation example, ties, 200-tier property); `41_kit_availability` (AC-14, AC-17, AC-18 via `private.kit_tier_quotes` as postgres, incl. 03a single edit and 03b `bulk_price_apply` drift); 19 six table rows; `migration-04a-scope.test.ts` group-1 rules (only `create …` + the two `alter table public.kits` FKs + one settings insert; revoke before grant; rollback skeleton) — proof: local PG 16 apply / rollback / re-apply; lint, typecheck, unit, build; **Push**: CI `db` green (01, 07, 13, 19 and 37/38/41). Out of scope: guards, writes, reads.
 - [ ] 5. **DB-2: guards, audit, `save_kit_tier`, `set_kit_tier_active`** (§4–§6). — tests first: `39_save_kit_tier` (AC-4, 5, 6 through the function, 7, 8, 9, 12; early role gate IO/customer `42501`); `40_kit_activation` (`NEW_ROW_INACTIVE` fires before the tier guard; AC-1–3 audit, AC-10 (a)–(e) incl. K2 hand-over, AC-12 trigger sources); 19 two rows; scope group 2 — proof: local PG 16; **Push**: CI `db`. Out of scope: concurrency (step 9).
@@ -142,7 +142,7 @@ Short names: pgTAP `NN` = `supabase/tests/NN_*.test.sql`; U = unit; E = e2e; P =
 FR / NFR (Part C §2.3): FR-1 / NFR-S1 14 · FR-2 12, 13 · FR-3 14 · FR-4, FR-5 13, 18 · FR-6 11 · FR-7 11 · FR-8 25 · FR-9 13 · FR-10 15, 23 · FR-11 documented only · FR-12 8 · NFR-S2 7 · NFR-S4 8 (`hygiene.test.ts`) · NFR-S5 22, 24.
 
 ## Deviations from plan
-None yet.
+- **Steps 4–7 built together (orchestrator, 2026-12-23).** P1 split one migration over four steps to keep each reviewable. The full file has since been run as a whole three times on PG 16 (75 assertions, rollback, amendment A1), so the split would only add about eight CI rounds. Tests 37–44, the 19 and 05 edits and the scope tests are written first and seen red, then the whole §4.2 file lands. Every proof named in steps 4–7 still applies.
 
 ## Session log
 ### 2026-12-23 (orchestrator)
@@ -172,3 +172,9 @@ None yet.
 - Tester: 6 Important findings and 9 nits applied (P11, P12, steps 3, 4, 5, 14, 15, 19, 20, 23, 25, 27). CI time measured on nine main runs → P10.
 - Architect's optional second speed change (inlining `kit_line_rank`) not taken: A1 leaves enough headroom and it would break the "every function sets search_path" rule.
 - Next: Raja — plan gate, including P10 and two approved-test edits beyond the six in S7.
+
+#### orchestrator · step 1 · 2026-12-23
+- Produced: PR 20 squash-merged to main on Raja's approval (roadmap split, both locks at 04a); main merged into this branch.
+- Authority for approved-test edits: the six in spec Part C §6 (Raja, S7, 20:22 UTC); `workflows.test.ts` and `e2e-shards.test.ts` for the fourth shard (Raja, P10, 20:50 UTC). No other approved test may change without a new OK.
+- State: done
+- Next: architect step 2, tester and builder step 3.
