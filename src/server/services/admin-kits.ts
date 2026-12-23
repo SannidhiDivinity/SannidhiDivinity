@@ -9,6 +9,8 @@ import 'server-only';
 import { messages } from '@/lib/i18n/messages/en';
 import type { StockStatus } from '@/lib/validation/catalogue';
 import {
+  ADMIN_KITS_PAGE_SIZE,
+  PRICE_CHECK_PAGE_SIZE,
   toDbLines,
   toDbPricing,
   type KitDiscountLimitInput,
@@ -28,8 +30,8 @@ import { idFromKey } from '@/server/http/idempotency';
 import { assertId, assertToken, createIdempotent, loose, updateWithToken, type Row } from '@/server/services/admin-write';
 import type { Db } from '@/server/supabase/server';
 
-export const ADMIN_KITS_PAGE_SIZE = 25;
-export const PRICE_CHECK_PAGE_SIZE = 25;
+// Page sizes live with the list schemas so pages can use them without importing this server module's values.
+export { ADMIN_KITS_PAGE_SIZE, PRICE_CHECK_PAGE_SIZE };
 export const KIT_USAGE_MAX_IDS = 500; // 03b cap per call
 
 // ---------------------------------------------------------------- types

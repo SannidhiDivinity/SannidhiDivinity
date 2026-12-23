@@ -5,6 +5,7 @@
 // revalidates /admin/kits paths only (storefront kit pages are dynamic and /api/v1 keeps its 60 s cache). Never
 // throws, never redirects. The submitted idempotency key is passed on as it is: the page makes a fresh one after a
 // success (03a lifecycle). No price or stock maths here: the services pass the database's numbers through.
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { messages } from '@/lib/i18n/messages/en';
 import { ExpectedUpdatedAt, ListQ } from '@/lib/validation/admin-catalogue';
@@ -290,9 +291,31 @@ export async function setKitActiveAction(_prev: unknown, formData: FormData): Pr
 type ActivateKitResult = Awaited<ReturnType<typeof kits.setKitActive>> & { tiers: Awaited<ReturnType<typeof kits.setTierActive>>[] };
 
 /**
- * P5 "Also activate n tiers": each ticked tier with its own token, in display order, then the kit. Not one transaction
- * (spec C9): the first refusal stops the sequence, the kit is not activated and the error names the refused tier and
- * the tiers already activated.
+ * Microsecond-exact comparison of two `updated_at` strings as PostgREST returns them (P5 token order). Both come from
+ * the same column, so equal instants normally give equal strings; this also accepts differences in trailing zeros or
+ * the offset spelling. Unparseable → only exact string equality counts.
+ */
+function sameInstant(a: string, b: string): boolean {
+  if (a === b) return true;
+  const parse = (v: string): [number, string] | null => {
+    const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}(?::?\d{2})?)$/.exec(v.trim());
+    if (!m) return null;
+    const off = m[4] === 'Z' ? 'Z' : m[4].length === 3 ? `${m[4]}:00` : m[4].includes(':') ? m[4] : `${m[4].slice(0, 3)}:${m[4].slice(3)}`;
+    const seconds = Date.parse(`${m[1]}T${m[2]}${off}`);
+    return Number.isNaN(seconds) ? null : [seconds, (m[3] ?? '').padEnd(6, '0')];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  return pa !== null && pb !== null && pa[0] === pb[0] && pa[1] === pb[1];
+}
+
+/**
+ * P5 "Also activate n tiers" (plan "P5 token order"): activating a tier can hand the kit its default tier, which moves
+ * the kit's token, so the page's kit token cannot be used after the tiers. When tiers are ticked: (1) read the kit and
+ * refuse CONFLICT before any write if its token is not the submitted one; (2) each ticked tier with its own token, in
+ * display order; (3) re-read the kit's token and activate the kit with it. Not one transaction (spec C9): the first
+ * refusal stops the sequence, the kit is not activated and the error names the refused tier and the tiers already
+ * activated; (4) when some tiers were already activated, the kit pages are revalidated so a retry carries fresh tokens.
  */
 export async function activateKitAction(_prev: unknown, formData: FormData): Promise<ActionResult<ActivateKitResult>> {
   return runAction(
@@ -300,19 +323,40 @@ export async function activateKitAction(_prev: unknown, formData: FormData): Pro
     formData,
     parseActivate,
     async ({ db }, [{ id, expectedUpdatedAt }, tiers]) => {
+      if (tiers.length === 0) {
+        try {
+          return { ...(await kits.setKitActive(db, id, true, expectedUpdatedAt)), tiers: [] };
+        } catch (e) {
+          throw refusal(e, { activatedTierIds: [] });
+        }
+      }
+
+      const before = await kits.getKitAdmin(db, id);
+      if (!before) throw new AppError('NOT_FOUND', 404, messages.api.errors.notFound, { activatedTierIds: [] });
+      if (!sameInstant(before.kit.updatedAt, expectedUpdatedAt)) {
+        throw new AppError('CONFLICT', 409, messages.adminCatalogue.errors.conflict, { updatedAt: before.kit.updatedAt, activatedTierIds: [] });
+      }
+
       const done: Awaited<ReturnType<typeof kits.setTierActive>>[] = [];
       const activatedTierIds: string[] = [];
+      const stale = () => {
+        if (activatedTierIds.length > 0) for (const p of [KITS, kitPath(id), PRICE_CHECK]) revalidatePath(p);
+      };
       for (const t of tiers) {
         try {
           done.push(await kits.setTierActive(db, { tierId: t.tierId, active: true, expectedUpdatedAt: t.expectedUpdatedAt }));
         } catch (e) {
+          stale();
           throw refusal(e, { tierId: t.tierId, activatedTierIds });
         }
         activatedTierIds.push(t.tierId);
       }
       try {
-        return { ...(await kits.setKitActive(db, id, true, expectedUpdatedAt)), tiers: done };
+        const after = await kits.getKitAdmin(db, id);
+        if (!after) throw new AppError('NOT_FOUND', 404, messages.api.errors.notFound);
+        return { ...(await kits.setKitActive(db, id, true, after.kit.updatedAt)), tiers: done };
       } catch (e) {
+        stale();
         throw refusal(e, { activatedTierIds });
       }
     },

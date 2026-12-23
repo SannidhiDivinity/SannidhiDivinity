@@ -13,7 +13,7 @@ const t = messages.adminCatalogue.conflict;
 export type ConflictDifference = { label: string; theirs: string; yours: string };
 
 export type ConflictAlertProps = {
-  entity: 'product' | 'variant' | 'category';
+  entity: 'product' | 'variant' | 'category' | 'kit' | 'tier' | 'pooja' | 'pooja type';
   updatedBy: { email: string } | null;
   updatedAt: string;
   differences?: ConflictDifference[];

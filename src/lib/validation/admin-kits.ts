@@ -19,6 +19,9 @@ import { Slug } from '@/lib/validation/catalogue';
 import { IdempotencyKey } from '@/lib/validation/staff-roles';
 
 export const KIT_LINES_MAX = 40;
+/** Rows per page of the admin kits list and the price-check list (Part B §8, §11). */
+export const ADMIN_KITS_PAGE_SIZE = 25;
+export const PRICE_CHECK_PAGE_SIZE = 25;
 export const KIT_QTY_MAX = 999;
 
 const Name = (max: number) => z.string().trim().min(1).max(max);
