@@ -9,7 +9,9 @@
 // - "View all products" → /shop (under the rail); "View all" → /shop?sort=newest (New arrivals).
 // - Hero CTA and the "Shop Products" main-nav item link to /shop; nav item gets aria-current="page" on /shop.
 // - Header SearchBox (role="search", action="/shop") on every storefront page.
-// - Offerings cards: Pooja Kits / Book a Prohithar carry a "Coming soon" badge and no link (no dead links).
+// - Offerings cards: Book a Prohithar carries a "Coming soon" badge and no link; Pooja Kits links to /kits ("Explore
+//   kits", and the "Popular Pooja Kits" rail) only when a kit is visible, so there are no dead links (04a: spec Part C
+//   §6 #4, approved by Raja 2026-12-23, S7).
 import { expect, test } from '@playwright/test';
 import { messages } from '../../src/lib/i18n/messages/en';
 import { HIDDEN_CATEGORY, KUMKUM, NEW_ARRIVALS_LIMIT, PAGE_SIZE, SUB_CATEGORIES, TOP_LEVEL_CATEGORIES, VISIBLE_PRODUCT_COUNT } from '../../tests/fixtures/catalogue';
@@ -127,10 +129,15 @@ test.describe('home catalogue sections', () => {
     await expect(cta).toHaveAttribute('href', '/shop');
   });
 
-  test('Part B §3 every link in main leads somewhere real (Kits / Prohithar offerings are not links)', async ({ page, request }) => {
+  test('Part B §3 every link in main leads somewhere real (Prohithar is not a link; Pooja Kits links only when a kit is visible)', async ({ page, request }) => {
+    // 04a approved edit (spec Part C §6 #4, Raja S7 2026-12-23): with a visible fixture kit the Pooja Kits card and rail link to /kits.
+    const kitsRes = await request.get('/api/v1/kits?pageSize=1');
+    const kitVisible = kitsRes.ok() && ((await kitsRes.json()) as { data: unknown[] }).data.length > 0;
     await page.goto('/');
     const main = page.getByRole('main');
-    await expect(main.getByRole('link', { name: /pooja kits|prohithar/i })).toHaveCount(0);
+    await expect(main.getByRole('link', { name: /prohithar/i })).toHaveCount(0);
+    if (kitVisible) await expect(main.getByRole('link', { name: /explore kits/i })).toHaveAttribute('href', '/kits');
+    else await expect(main.locator('a[href^="/kits"]')).toHaveCount(0);
     const hrefs = [...new Set(await main.getByRole('link').evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? '')))];
     expect(hrefs.length).toBeGreaterThan(0);
     for (const href of hrefs) {

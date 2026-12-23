@@ -280,7 +280,7 @@ describe.each(ENTITIES)('AC-2 / AC-3 attachSingleImage for %s', (entity) => {
     const path = `${entity}/${row.id}/${idFromKey(SA_ID, KEY)}.png`;
     putObject(fake, path, fileBytes('ok-1200x900.png'));
     await call('attachSingleImage')(db, input(row));
-    const after = structuredClone(fake.row(entity, row.id as string));
+    const after = structuredClone(fake.row(entity, row.id as string) as Row);
     const downloads = storage(fake, 'download').length;
     const out = await call('attachSingleImage')(db, input(row));
     expect(out).toEqual({ updatedAt: after.updated_at, replayed: true });
