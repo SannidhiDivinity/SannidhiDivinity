@@ -374,12 +374,11 @@ select is(pg_temp.tier('k1', 'basic') -> 'included',
              "variant_label_ta": null, "sku": "TST-P43-V1", "quantity": 1, "price_paise": 10000, "image_path": "fixtures/lotus.svg",
              "stock_status": "in_stock"}]'::jsonb,
           'AC-24 a visible line carries slug, SKU, unit price, first image and status');
--- (the product image of an inactive variant of a visible product is not pinned here: see the session-log note)
-select is((pg_temp.tier('k1', 'basic') -> 'optional') #- '{0,image_path}',
+select is(pg_temp.tier('k1', 'basic') -> 'optional',
           '[{"product_name": "P43 Product One", "product_name_ta": null, "product_slug": null, "variant_label": "V4",
-             "variant_label_ta": null, "sku": null, "quantity": 1, "price_paise": null,
+             "variant_label_ta": null, "sku": null, "quantity": 1, "price_paise": null, "image_path": null,
              "stock_status": "out_of_stock"}]'::jsonb,
-          'AC-24 an optional extra whose variant is inactive: no slug, SKU or price; out of stock');
+          'AC-24 an optional extra whose variant is inactive (product visible): no slug, SKU, price or image; out of stock');
 select is(pg_temp.tier('k1', 'basic') ->> 'stock_status', 'in_stock', 'AC-24 an out-of-stock optional extra never gates the tier');
 select is((select jsonb_agg(jsonb_build_array(e ->> 'sku', e ->> 'stock_status')) from jsonb_array_elements(pg_temp.tier('k1', 'plus') -> 'included') e),
           '[["TST-P43-V1", "in_stock"], ["TST-P43-V5", "out_of_stock"]]'::jsonb,

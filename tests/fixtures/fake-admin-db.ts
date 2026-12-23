@@ -38,6 +38,12 @@
 // - storage.from(bucket): in-memory objects; list (prefix search, like storage-api), createSignedUploadUrl,
 //   uploadToSignedUrl, upload, download, remove, getPublicUrl; every call recorded in `storageCalls`.
 // Unsupported builder methods throw "fake admin db: …" so a gap shows up loudly instead of passing silently.
+// 04a (step 13, additive; nothing above changed): the kit tables pooja_types, poojas, kits, store_settings
+// (SA read/insert/update; store_settings update only) and kit_tiers (SA read only: only save_kit_tier /
+// set_kit_tier_active write it, AC-30), as migration 20261225000100: set_row_meta, NEW_ROW_INACTIVE (types,
+// poojas, kits), kit image path guard (IMAGE_PATH_MISMATCH; domain check `kit_image_path_check`), kits_guard
+// (KIT_NEEDS_ACTIVE_DEFAULT_TIER), composite FKs `kits_default_tier_fk` / `kits_popular_tier_fk` (the tier must
+// belong to the same kit), slug keys, audit_kit_change entries (pooja_type.* / pooja.* / kit.* / store_setting.updated).
 import { randomUUID } from 'node:crypto';
 
 export type Row = Record<string, unknown>;
@@ -50,7 +56,12 @@ export type TableName =
   | 'stock_movements'
   | 'audit_log'
   | 'profiles'
-  | 'staff_roles';
+  | 'staff_roles'
+  | 'pooja_types'
+  | 'poojas'
+  | 'kits'
+  | 'kit_tiers'
+  | 'store_settings';
 export type Tables = Record<TableName, Row[]>;
 export type PgError = { code: string; message: string; details: string | null; hint: string | null };
 export type Result = { data: unknown; error: PgError | null; count: number | null; status: number; statusText: string };
@@ -131,22 +142,40 @@ const COLUMNS: Record<TableName, readonly string[]> = {
   audit_log: ['id', 'actor_id', 'action', 'entity_type', 'entity_id', 'subject_user_id', 'details', 'reason', 'created_at', 'updated_at'],
   profiles: ['id', 'email', 'display_name', 'preferred_locale', 'created_at', 'updated_at'],
   staff_roles: ['id', 'user_id', 'role', 'granted_by', 'created_at', 'updated_at'],
+  pooja_types: ['id', 'slug', 'name', 'name_ta', 'sort_order', 'is_active', 'updated_by', 'created_at', 'updated_at'],
+  poojas: ['id', 'pooja_type_id', 'slug', 'name', 'name_ta', 'description', 'image_path', 'sort_order', 'is_active', 'updated_by', 'created_at', 'updated_at'],
+  kits: ['id', 'pooja_id', 'slug', 'name', 'name_ta', 'description', 'image_path', 'sort_order', 'is_active', 'default_tier_id', 'popular_tier_id', 'updated_by', 'created_at', 'updated_at'],
+  kit_tiers: ['id', 'kit_id', 'slug', 'name', 'name_ta', 'description', 'sort_order', 'is_active', 'pricing_mode', 'fixed_price_paise', 'discount_type', 'discount_value', 'updated_by', 'created_at', 'updated_at'],
+  store_settings: ['id', 'singleton', 'kit_discount_warn_bp', 'updated_by', 'created_at', 'updated_at'],
 };
 const TABLES = Object.keys(COLUMNS) as TableName[];
 const TS_COLUMNS = new Set(['created_at', 'updated_at']);
 const INT_COLUMNS = new Set([
   'price_paise', 'mrp_paise', 'weight_grams', 'low_stock_threshold', 'sort_order', 'width', 'height', 'on_hand', 'reserved',
   'quantity', 'on_hand_delta', 'reserved_delta', 'on_hand_after', 'reserved_after',
+  'fixed_price_paise', 'discount_value', 'kit_discount_warn_bp',
 ]);
-const UUID_COLUMNS = new Set(['id', 'parent_id', 'category_id', 'product_id', 'variant_id', 'updated_by', 'actor_id', 'entity_id', 'subject_user_id', 'user_id', 'granted_by']);
+const UUID_COLUMNS = new Set(['id', 'parent_id', 'category_id', 'product_id', 'variant_id', 'updated_by', 'actor_id', 'entity_id', 'subject_user_id', 'user_id', 'granted_by', 'pooja_type_id', 'pooja_id', 'default_tier_id', 'popular_tier_id', 'kit_id']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CATALOGUE_WRITABLE = new Set<TableName>(['categories', 'products', 'product_variants', 'product_images']);
 const CATALOGUE_READ = new Set<TableName>(['categories', 'products', 'product_variants', 'product_images', 'inventory_levels', 'stock_movements']);
+// 04a: store_admin only (RLS); kit_tiers has no insert/update grant; store_settings has no insert grant.
+const KIT_READ = new Set<TableName>(['pooja_types', 'poojas', 'kits', 'kit_tiers', 'store_settings']);
+const KIT_INSERTABLE = new Set<TableName>(['pooja_types', 'poojas', 'kits']);
+const KIT_UPDATABLE = new Set<TableName>(['pooja_types', 'poojas', 'kits', 'store_settings']);
+const ROW_META = new Set<TableName>([...CATALOGUE_WRITABLE, 'pooja_types', 'poojas', 'kits', 'kit_tiers', 'store_settings']);
+const insertable = (t: TableName) => CATALOGUE_WRITABLE.has(t) || KIT_INSERTABLE.has(t);
+const updatable = (t: TableName) => CATALOGUE_WRITABLE.has(t) || KIT_UPDATABLE.has(t);
 const NOT_NULL: Partial<Record<TableName, string[]>> = {
   categories: ['slug', 'name'],
   products: ['category_id', 'slug', 'name'],
   product_variants: ['product_id', 'sku', 'label', 'price_paise', 'mrp_paise'],
   product_images: ['product_id', 'storage_path', 'alt_text', 'width', 'height'],
+  pooja_types: ['slug', 'name', 'sort_order', 'is_active'],
+  poojas: ['slug', 'name', 'sort_order', 'is_active'],
+  kits: ['slug', 'name', 'sort_order', 'is_active'],
+  kit_tiers: ['kit_id', 'slug', 'name', 'sort_order', 'is_active', 'pricing_mode', 'discount_type', 'discount_value'],
+  store_settings: ['singleton', 'kit_discount_warn_bp'],
 };
 const DEFAULTS: Partial<Record<TableName, Row>> = {
   categories: { parent_id: null, name_ta: null, image_path: null, sort_order: 0, is_active: false, updated_by: null },
@@ -156,15 +185,24 @@ const DEFAULTS: Partial<Record<TableName, Row>> = {
   inventory_levels: { on_hand: 0, reserved: 0 },
   audit_log: { actor_id: null, entity_id: null, subject_user_id: null, details: {}, reason: null },
   profiles: { email: null, display_name: null, preferred_locale: 'en' },
+  pooja_types: { name_ta: null, sort_order: 0, is_active: false, updated_by: null },
+  poojas: { pooja_type_id: null, name_ta: null, description: null, image_path: null, sort_order: 0, is_active: false, updated_by: null },
+  kits: { pooja_id: null, name_ta: null, description: null, image_path: null, sort_order: 0, is_active: false, default_tier_id: null, popular_tier_id: null, updated_by: null },
+  kit_tiers: { name_ta: null, description: null, sort_order: 0, is_active: false, pricing_mode: 'calculated', fixed_price_paise: null, discount_type: 'none', discount_value: 0, updated_by: null },
+  store_settings: { singleton: true, kit_discount_warn_bp: 1500, updated_by: null },
 };
 const UNIQUE: Partial<Record<TableName, [column: string, constraint: string][]>> = {
   categories: [['slug', 'categories_slug_key']],
   products: [['slug', 'products_slug_key']],
   product_variants: [['sku', 'product_variants_sku_key']],
   inventory_levels: [['variant_id', 'inventory_levels_variant_id_key']],
+  pooja_types: [['slug', 'pooja_types_slug_key']],
+  poojas: [['slug', 'poojas_slug_key']],
+  kits: [['slug', 'kits_slug_key']],
+  store_settings: [['singleton', 'store_settings_singleton_key']],
 };
 
-type Fk = { table: TableName; column: string; ref: TableName; name: string; unique?: boolean };
+type Fk = { table: TableName; column: string; ref: TableName; name: string; unique?: boolean; sameKit?: boolean };
 const FKS: Fk[] = [
   { table: 'categories', column: 'parent_id', ref: 'categories', name: 'categories_parent_id_fkey' },
   { table: 'categories', column: 'updated_by', ref: 'profiles', name: 'categories_updated_by_fkey' },
@@ -178,12 +216,24 @@ const FKS: Fk[] = [
   { table: 'stock_movements', column: 'variant_id', ref: 'product_variants', name: 'stock_movements_variant_id_fkey' },
   { table: 'staff_roles', column: 'user_id', ref: 'profiles', name: 'staff_roles_user_id_fkey' },
   { table: 'staff_roles', column: 'granted_by', ref: 'profiles', name: 'staff_roles_granted_by_fkey' },
+  { table: 'pooja_types', column: 'updated_by', ref: 'profiles', name: 'pooja_types_updated_by_fkey' },
+  { table: 'poojas', column: 'pooja_type_id', ref: 'pooja_types', name: 'poojas_pooja_type_id_fkey' },
+  { table: 'poojas', column: 'updated_by', ref: 'profiles', name: 'poojas_updated_by_fkey' },
+  { table: 'kits', column: 'pooja_id', ref: 'poojas', name: 'kits_pooja_id_fkey' },
+  { table: 'kits', column: 'default_tier_id', ref: 'kit_tiers', name: 'kits_default_tier_fk', sameKit: true },
+  { table: 'kits', column: 'popular_tier_id', ref: 'kit_tiers', name: 'kits_popular_tier_fk', sameKit: true },
+  { table: 'kits', column: 'updated_by', ref: 'profiles', name: 'kits_updated_by_fkey' },
+  { table: 'kit_tiers', column: 'kit_id', ref: 'kits', name: 'kit_tiers_kit_id_fkey' },
+  { table: 'kit_tiers', column: 'updated_by', ref: 'profiles', name: 'kit_tiers_updated_by_fkey' },
+  { table: 'store_settings', column: 'updated_by', ref: 'profiles', name: 'store_settings_updated_by_fkey' },
 ];
 
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SKU_RE = /^[A-Z0-9][A-Z0-9-]{1,39}$/;
 const IMAGE_PATH_RE =
   /^(fixtures\/[a-z0-9-]{1,60}\.svg|(products|categories)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[a-z0-9-]{1,80}\.(webp|png|jpg|jpeg|avif))$/;
+const KIT_IMAGE_PATH_RE =
+  /^(fixtures\/[a-z0-9-]{1,60}\.svg|(poojas|kits)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[a-z0-9-]{1,80}\.(webp|png|jpg|jpeg|avif))$/;
 const len = (v: unknown) => (typeof v === 'string' ? v.trim().length : -1);
 const between = (n: number, lo: number, hi: number) => n >= lo && n <= hi;
 
@@ -238,6 +288,26 @@ function checks(table: TableName, r: Row): [string, boolean][] {
         ['product_images_width_check', typeof r.width === 'number' && between(r.width, 1, 10_000)],
         ['product_images_height_check', typeof r.height === 'number' && between(r.height, 1, 10_000)],
       ];
+    case 'pooja_types':
+      return [
+        ['pooja_types_slug_check', typeof r.slug === 'string' && r.slug.length <= 80 && SLUG_RE.test(r.slug)],
+        ['pooja_types_name_check', between(len(r.name), 1, 40)],
+        ['pooja_types_name_ta_check', r.name_ta === null || between(len(r.name_ta), 1, 40)],
+      ];
+    case 'poojas':
+    case 'kits':
+      return [
+        [`${table}_slug_check`, typeof r.slug === 'string' && r.slug.length <= 80 && SLUG_RE.test(r.slug)],
+        [`${table}_name_check`, between(len(r.name), 1, 120)],
+        [`${table}_name_ta_check`, r.name_ta === null || between(len(r.name_ta), 1, 120)],
+        [`${table}_description_check`, r.description === null || (typeof r.description === 'string' && r.description.length <= 2000)],
+        ['kit_image_path_check', r.image_path === null || (typeof r.image_path === 'string' && KIT_IMAGE_PATH_RE.test(r.image_path))],
+      ];
+    case 'store_settings':
+      return [
+        ['store_settings_singleton_check', r.singleton === true],
+        ['store_settings_kit_discount_warn_bp_check', typeof r.kit_discount_warn_bp === 'number' && between(r.kit_discount_warn_bp, 10, 9000) && r.kit_discount_warn_bp % 10 === 0],
+      ];
     default:
       return [];
   }
@@ -275,6 +345,26 @@ export function movement(variantId: string, over: Row = {}): Row {
 export function audit(over: Row = {}): Row {
   const t = nextTimestamp();
   return { id: randomUUID(), actor_id: null, action: 'product.activated', entity_type: 'products', entity_id: null, subject_user_id: null, details: {}, reason: null, created_at: t, updated_at: t, ...over };
+}
+export function poojaType(over: Row = {}): Row {
+  const t = nextTimestamp();
+  return { id: randomUUID(), slug: nextSlug('type'), name: `Type ${seq}`, name_ta: null, sort_order: 0, is_active: false, updated_by: null, created_at: t, updated_at: t, ...over };
+}
+export function pooja(over: Row = {}): Row {
+  const t = nextTimestamp();
+  return { id: randomUUID(), pooja_type_id: null, slug: nextSlug('pooja'), name: `Pooja ${seq}`, name_ta: null, description: null, image_path: null, sort_order: 0, is_active: false, updated_by: null, created_at: t, updated_at: t, ...over };
+}
+export function kit(over: Row = {}): Row {
+  const t = nextTimestamp();
+  return { id: randomUUID(), pooja_id: null, slug: nextSlug('kit'), name: `Kit ${seq}`, name_ta: null, description: null, image_path: null, sort_order: 0, is_active: false, default_tier_id: null, popular_tier_id: null, updated_by: null, created_at: t, updated_at: t, ...over };
+}
+export function kitTier(kitId: string, over: Row = {}): Row {
+  const t = nextTimestamp();
+  return { id: randomUUID(), kit_id: kitId, slug: nextSlug('tier'), name: `Tier ${seq}`, name_ta: null, description: null, sort_order: 0, is_active: false, pricing_mode: 'calculated', fixed_price_paise: null, discount_type: 'none', discount_value: 0, updated_by: null, created_at: t, updated_at: t, ...over };
+}
+export function storeSettings(over: Row = {}): Row {
+  const t = nextTimestamp();
+  return { id: randomUUID(), singleton: true, kit_discount_warn_bp: 1500, updated_by: null, created_at: t, updated_at: t, ...over };
 }
 export function profileRow(id: string, email: string | null): Row {
   const t = nextTimestamp();
@@ -504,6 +594,7 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
     // postgres (owner) and service_role bypass RLS, as on the real stack
     if (caller.userId === null && (caller.roles.includes('postgres') || caller.roles.includes('service_role'))) return true;
     if (CATALOGUE_READ.has(table)) return staff;
+    if (KIT_READ.has(table)) return sa;
     if (table === 'audit_log') return sa;
     if (table === 'profiles') return sa || row.id === caller.userId;
     if (table === 'staff_roles') return sa || row.user_id === caller.userId;
@@ -599,7 +690,7 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
   /** BEFORE triggers + constraints for one row; returns the final row or an error. `pending` = rows of this statement. */
   function beforeWrite(caller: Caller, table: TableName, op: 'INSERT' | 'UPDATE', next: Row, old: Row | null, pending: Row[]): Row | PgError {
     const uid = caller.userId;
-    if (CATALOGUE_WRITABLE.has(table)) {
+    if (ROW_META.has(table)) {
       next.updated_by = uid;
       next.updated_at = nextTimestamp();
       if (op === 'INSERT') {
@@ -634,6 +725,16 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
         if (others.length >= 8) return raise('IMAGE_LIMIT');
       }
     }
+    if (op === 'INSERT' && (table === 'pooja_types' || table === 'poojas' || table === 'kits')) {
+      if (next.is_active === true && uid !== null) return raise('NEW_ROW_INACTIVE');
+    }
+    if ((table === 'poojas' || table === 'kits') && next.image_path !== null && next.image_path !== undefined) {
+      const path = String(next.image_path);
+      if (!path.startsWith('fixtures/') && (path.split('/')[0] !== table || path.split('/')[1] !== next.id)) return raise('IMAGE_PATH_MISMATCH');
+    }
+    if (table === 'kits' && next.is_active === true && (op === 'INSERT' || old?.is_active !== true || old?.default_tier_id !== next.default_tier_id)) {
+      if (!tables.kit_tiers.some((t) => t.id === next.default_tier_id && t.is_active === true)) return raise('KIT_NEEDS_ACTIVE_DEFAULT_TIER');
+    }
     if (table === 'categories' && next.image_path !== null && next.image_path !== undefined) {
       const path = String(next.image_path);
       if (path.startsWith('categories/') && path.split('/')[1] !== next.id) return raise('IMAGE_PATH_MISMATCH');
@@ -645,8 +746,8 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
     }
     for (const [name, ok] of checks(table, next)) {
       if (!ok) {
-        return name === 'catalogue_image_path_check'
-          ? pgError('23514', `value for domain catalogue_image_path violates check constraint "${name}"`)
+        return name === 'catalogue_image_path_check' || name === 'kit_image_path_check'
+          ? pgError('23514', `value for domain ${name.replace(/_check$/, '')} violates check constraint "${name}"`)
           : pgError('23514', `new row for relation "${table}" violates check constraint "${name}"`, 'Failing row contains (…).');
       }
     }
@@ -663,7 +764,9 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
       if (fk.table !== table || fk.ref === 'profiles') continue;
       const v = next[fk.column];
       if (v === null || v === undefined) continue;
-      const exists = tables[fk.ref].some((r) => r.id === v) || pending.some((p) => p.id === v && fk.ref === table);
+      const exists = fk.sameKit
+        ? tables[fk.ref].some((r) => r.id === v && r.kit_id === next.id)
+        : tables[fk.ref].some((r) => r.id === v) || pending.some((p) => p.id === v && fk.ref === table);
       if (!exists) {
         return pgError('23503', `insert or update on table "${table}" violates foreign key constraint "${fk.name}"`, `Key (${fk.column})=(${String(v)}) is not present.`);
       }
@@ -677,7 +780,29 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
     return { id: randomUUID(), actor_id: caller.userId, action, entity_type: entityType, entity_id: entityId, subject_user_id: null, details: { ...details, source }, reason: null, created_at: t, updated_at: t };
   }
 
+  const KIT_AUDIT: Partial<Record<TableName, [entity: string, columns: string[]]>> = {
+    pooja_types: ['pooja_type', ['is_active']],
+    poojas: ['pooja', ['is_active']],
+    kits: ['kit', ['is_active', 'default_tier_id', 'popular_tier_id', 'pooja_id']],
+    kit_tiers: ['kit_tier', ['is_active']],
+    store_settings: ['store_setting', ['kit_discount_warn_bp']],
+  };
+
   function afterWrite(caller: Caller, table: TableName, op: 'INSERT' | 'UPDATE', row: Row, old: Row | null) {
+    const kitAudit = KIT_AUDIT[table];
+    if (kitAudit) {
+      if (op !== 'UPDATE') return;
+      const [entity, cols] = kitAudit;
+      const changes: Row = {};
+      for (const c of cols) if ((old?.[c] ?? null) !== (row[c] ?? null)) changes[c] = { old: old?.[c] ?? null, new: row[c] ?? null };
+      if (Object.keys(changes).length === 0) return;
+      const action = `${entity}.${!('is_active' in changes) ? 'updated' : row.is_active ? 'activated' : 'deactivated'}`;
+      const details: Row = { changes };
+      if (typeof row.slug === 'string') details.slug = row.slug;
+      if (typeof row.kit_id === 'string') details.kit_id = row.kit_id;
+      tables.audit_log.push(auditRow(caller, action, table, row.id, details));
+      return;
+    }
     if (table === 'product_variants') {
       if (op === 'INSERT') {
         tables.inventory_levels.push(level(String(row.id)));
@@ -892,7 +1017,7 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
       }
 
       private doInsert(call: Call): Result {
-        if (!CATALOGUE_WRITABLE.has(this.table)) return fail(pgError('42501', `permission denied for table ${this.table}`), 403);
+        if (!insertable(this.table)) return fail(pgError('42501', `permission denied for table ${this.table}`), 403);
         if (!caller.roles.includes('store_admin') && caller.userId !== null) {
           return fail(pgError('42501', `new row violates row-level security policy for table "${this.table}"`), 403);
         }
@@ -920,7 +1045,7 @@ export function createFakeAdminDb(init: Partial<Tables> = {}, opts: FakeAdminDbO
 
       private doUpdate(call: Call): Result {
         if (this.records.length === 0) throw new Error('fake admin db: update() without a filter would touch every row');
-        if (!CATALOGUE_WRITABLE.has(this.table)) return fail(pgError('42501', `permission denied for table ${this.table}`), 403);
+        if (!updatable(this.table)) return fail(pgError('42501', `permission denied for table ${this.table}`), 403);
         const patch = clone(this.payload) as Row;
         const bad = unknownColumns(this.table, patch);
         if (bad) return fail(bad);
