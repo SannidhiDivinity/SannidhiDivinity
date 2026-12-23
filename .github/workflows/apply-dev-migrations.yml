@@ -128,7 +128,11 @@ jobs:
           q "$CHECK_DIR/post.sql" > evidence/post-checks.json
           cat evidence/post-checks.json
           [ "$(jq length evidence/post-checks.json)" = 0 ] || { echo "::error::post-checks failed"; fail=1; }
-          supabase gen types typescript --remote > evidence/dev-types.ts
+          supabase gen types typescript --remote > evidence/dev-types-raw.ts
+          # The hosted generator adds a PostgrestVersion header that the local one (src/types/database.ts) does not;
+          # drop only that block, so the rest is still compared byte for byte.
+          awk -f scripts/dev-db/strip-hosted-types-header.awk evidence/dev-types-raw.ts > evidence/dev-types.ts \
+            || { echo "::error::the generated types header has an unexpected shape"; fail=1; }
           if ! diff -u src/types/database.ts evidence/dev-types.ts > evidence/types.diff; then
             echo "::error::generated types differ from src/types/database.ts"
             # Types describe the schema, which is already public in supabase/migrations; print the diff so it can be
