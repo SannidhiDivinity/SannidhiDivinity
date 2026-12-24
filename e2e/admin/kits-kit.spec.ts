@@ -372,14 +372,15 @@ test.describe('kits (@writes)', () => {
     expect(await tierActive(k.tiers.draft.id)).toBe(false);
   });
 
-  test('AC-10 / P5 a tier refused during "Also activate" (stale token): message names it, the kit stays inactive', W, async ({ page }) => {
+  test('AC-10 / P5 a tier refused during "Also activate" (stale token): "changed" message names it, the kit stays inactive', W, async ({ page }) => {
     const k = s.kits.dormant;
     await page.goto(kitPaths.kit(k.id));
     await touchRow('kit_tiers', k.tiers.two.id);
     await page.getByRole('button', { name: KIT.activateKit, exact: true }).click();
     const dialog = page.getByRole('dialog', { name: KIT.activateTitle(k.name) });
     await dialog.getByRole('button', { name: KIT.confirmActivate, exact: true }).click();
-    const alert = page.getByRole('alert').filter({ hasText: KIT.tierRefused(k.tiers.two.name) });
+    // review 2026-12-24: a stale tier token (CONFLICT) reads as "changed", not the generic "couldn't be activated"
+    const alert = page.getByRole('alert').filter({ hasText: KIT.tierChanged(k.tiers.two.name) });
     await expect(alert).toBeVisible();
     await expect(alert.locator(':focus')).toHaveCount(1);
     // Not one transaction (spec C9): One was activated before Two was refused; the kit was never activated.

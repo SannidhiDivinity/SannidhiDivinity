@@ -84,7 +84,8 @@ test.describe('A11Y-12 tier editor price check (@writes)', () => {
       for (let i = 0; i < 5; i++) await increase.click();
       await expect(page.getByLabel(TIER.quantityFor(cam), { exact: true })).toHaveValue('6');
       // CAM 6 × ₹50 + WCK 2 × ₹30 = ₹360 items (MRP ₹440); ₹100 fixed → discount (36000 − 10000) × 10000 / 36000
-      // = 7222 bp, over the 1500 bp limit (AC-13), shown as "72.2" (whole percent and one tenth)
+      // = 7222 bp, over the 1500 bp limit (AC-13), shown as "72.3": the over-limit percent rounds up to one tenth
+      // (review 2026-12-24) so an over-limit discount never reads as at or under the limit
       await expect(page.getByRole('region', { name: TIER.priceCheck, exact: true })).toContainText(rupees(36000));
       await page.waitForTimeout(1500);
       texts.push(...(await page.evaluate(() => (window as unknown as { __resultTexts: string[] }).__resultTexts)));
@@ -94,7 +95,7 @@ test.describe('A11Y-12 tier editor price check (@writes)', () => {
     expect(previews).toHaveLength(1);
     // announced once after the edits settle: the line never shows intermediate results
     expect(new Set(texts.filter((t) => t.trim() !== '')).size).toBeLessThanOrEqual(1);
-    await expect(resultLine(page)).toHaveText(TIER.resultOverLimit('72.2', '15'));
+    await expect(resultLine(page)).toHaveText(TIER.resultOverLimit('72.3', '15'));
   });
 });
 
