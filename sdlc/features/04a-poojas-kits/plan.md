@@ -240,3 +240,10 @@ FR / NFR (Part C §2.3): FR-1 / NFR-S1 14 · FR-2 12, 13 · FR-3 14 · FR-4, FR-
 - PR 21: CI green on c64fdba with 0 flaky (2,704 e2e). Squash-merged as 8dc8b47; CI on main green.
 - Dev: apply run 51505133195 green (only `20261225000100` applied; pre-checks and post-checks clean, existing row counts unchanged, types match).
 - Left for Raja: the kit seed on dev (deploy-dev.md step 3), then one dev regression run and the AC-38 checklist.
+
+#### orchestrator · dev evidence and AC-38 · 2026-12-24
+- Kit seed run once on dev with Raja's OK (3 pooja types, 4 poojas, 3 kits, 6 tiers, 35 lines; product, price and stock rows unchanged).
+- Dev regression run 51506405067 on 096aa43: every job green, 2,028 hosted e2e pass, no migration drift, ledger drift 0.
+- AC-38: Raja tested on a phone and accepted ("i tested in phone. it is fine", 05:04 UTC). No time or tap count was given, so the 10-minute and 3-tap targets are accepted, not measured.
+- Watch: hosted e2e took 23 of 30 minutes; the health check p95 was 749 ms (limit 800).
+- State: done.
