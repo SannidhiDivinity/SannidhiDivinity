@@ -67,7 +67,7 @@ Each step: tester writes the listed tests first and logs the expected red reason
 - [x] 25. **Menu and home go live** (AC-20, FR-8, P4): `mainNavItems(offerings)`, header fail-soft, offerings card "Explore kits", "Popular Pooja Kits" rail. — tests first: `main-nav-offerings.test.tsx` (4 combinations; error / missing function → no links, page renders; one call per request), `e2e/catalogue/kits-home-nav.spec.ts` (A11Y-3, A11Y-9 data branch hosted-safe, rail ≤ 4), `e2e/admin/kits-visibility.spec.ts` (`@writes @local-only`: A11Y-9 no-data branch, AC-14 HTML, AC-20/23 after an activation), gated §6 #4 `home.spec.ts` — proof: unit, build; **Push**: CI full suite.
 - [x] 26. **Speed gate complete** (AC-34). — tests first: `kits-speed.test.ts` TTFB cases (`/kits`, `/kits/[slug]`, `/poojas`, `/admin/kits`, tier editor ≤ 500 ms; 03a product page TTFB informational) — proof: CI `perf`. Red → builder (SQL / page) or `Blocked - needs architect`; no budget change.
 - [x] 27a. **Storefront accessibility sweep** (27a and 27b check finished screens, so they are not red first; the tester logs one negative control per spec). — tests first: `e2e/a11y/kits-{axe,layout,landmarks,motion}.spec.ts` (A11Y-1, 2, 15–18, 21 storefront states; empty states `@local-only`) — proof: all six commands; CI e2e. ∥ 27b.
-- [ ] 27b. **Admin accessibility sweep.** — tests first: `e2e/a11y/admin-kits-{axe,layout,forms,landmarks,keyboard,motion}.spec.ts` (A11Y-1, 2 incl. 40 lines × 60-char names, 10, 11, 15–19, 21) — proof: all six commands; **Push**: CI full suite green twice with 0 flaky (03b merge bar). ∥ 27a.
+- [x] 27b. **Admin accessibility sweep.** — tests first: `e2e/a11y/admin-kits-{axe,layout,forms,landmarks,keyboard,motion}.spec.ts` (A11Y-1, 2 incl. 40 lines × 60-char names, 10, 11, 15–19, 21) — proof: all six commands; **Push**: CI full suite green twice with 0 flaky (03b merge bar). ∥ 27a.
 - [x] 28. **Dev deploy guide (planner)** `deploy-dev.md` (03b format): spec §4.5 rollout order (pending 03a/03b first, then `apply-dev-migrations.yml` with `checks=04a-poojas-kits`, kit seed `npm run seed:catalogue -- --target dev`, one dev regression, AC-38 checklist by Raja); expected nightly states before / after; rollback refusal rule. — tests first: none (doc) — proof: reviewer reads it. ∥ any step after 8.
 
 ## Risks and rollback
@@ -235,3 +235,8 @@ FR / NFR (Part C §2.3): FR-1 / NFR-S1 14 · FR-2 12, 13 · FR-3 14 · FR-4, FR-
 - CI run on d024a43: every job green, 2,703 e2e pass, one flaky (`catalogue-images:197`).
 - Raja (03:38 UTC) chose "Merge and update dev": the one-line fix in `e2e/global-setup.ts` (approved 01 test code), merge once CI is green, then the kits migration on dev.
 - Next: green CI, merge, `apply-dev-migrations` with `20261225000100` and `04a-poojas-kits`; then Raja runs the kit seed.
+
+#### orchestrator · shipped · 2026-12-24
+- PR 21: CI green on c64fdba with 0 flaky (2,704 e2e). Squash-merged as 8dc8b47; CI on main green.
+- Dev: apply run 51505133195 green (only `20261225000100` applied; pre-checks and post-checks clean, existing row counts unchanged, types match).
+- Left for Raja: the kit seed on dev (deploy-dev.md step 3), then one dev regression run and the AC-38 checklist.
