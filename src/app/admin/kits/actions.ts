@@ -316,7 +316,7 @@ function sameInstant(a: string, b: string): boolean {
  * display order; (3) re-read the kit's token and activate the kit with it. Not one transaction (spec C9): the first
  * refusal stops the sequence, the kit is not activated and the error names the refused tier and the tiers already
  * activated; (4) after any tier refusal or a kit refusal after its tiers, the kit pages are revalidated so a retry
- * carries fresh tokens. A stale kit token on a kit that is already active is a retry after a lost response: a replay.
+ * carries fresh tokens. A stale kit token on a kit that is already active, with every ticked tier active too, is a retry after a lost response: a replay.
  */
 export async function activateKitAction(_prev: unknown, formData: FormData): Promise<ActionResult<ActivateKitResult>> {
   return runAction(
@@ -335,8 +335,12 @@ export async function activateKitAction(_prev: unknown, formData: FormData): Pro
       const before = await kits.getKitAdmin(db, id);
       if (!before) throw new AppError('NOT_FOUND', 404, messages.api.errors.notFound, { activatedTierIds: [] });
       if (!sameInstant(before.kit.updatedAt, expectedUpdatedAt)) {
-        // A retry after a lost response: the first attempt already activated the kit (review 2026-12-24).
-        if (before.kit.isActive) return { kit: before.kit, replayed: true, tiers: [] };
+        // A retry after a lost response: the first attempt already activated the kit and every ticked tier (review
+        // 2026-12-24). An active kit whose ticked tiers are not all active was activated by someone else: CONFLICT.
+        const activeTierIds = new Set(before.tiers.filter((t) => t.isActive).map((t) => t.id));
+        if (before.kit.isActive && tiers.every((t) => activeTierIds.has(t.tierId))) {
+          return { kit: before.kit, replayed: true, tiers: [] };
+        }
         throw new AppError('CONFLICT', 409, messages.adminCatalogue.errors.conflict, { updatedAt: before.kit.updatedAt, activatedTierIds: [] });
       }
 

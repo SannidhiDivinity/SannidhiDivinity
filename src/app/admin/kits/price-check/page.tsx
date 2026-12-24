@@ -152,6 +152,8 @@ export default async function PriceCheckPage(props?: unknown) {
           <p role="status" className="font-semibold text-ink-900">
             {pc.needAttention(rows.total)}
           </p>
+          {/* Rows sit under this heading, not under the discount-limit form h2 (as the kits list). */}
+          <h2 className="sr-only">{pc.caption}</h2>
           <table className="w-full border-collapse text-left max-lg:contents">
             <caption className="sr-only">{pc.caption}</caption>
             <thead className="max-lg:sr-only">

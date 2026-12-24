@@ -120,6 +120,10 @@ export function PriceCheckPanel({ tierId, pricing, lines, limitBp, initialQuote,
 
   const quote = view.kind === 'quote' && view.quote.priceCheck !== null ? view.quote : null;
   const limit = percentText(limitBp);
+  // Over the limit, the limit line and the saving line both show the rounded-up figure, so one panel never shows two
+  // percentages for the same saving; elsewhere the truncated figure.
+  const discountBp = Math.max(0, quote?.discountBp ?? 0);
+  const savePct = quote?.priceCheck === 'discount_over_limit' ? percentTextUp(discountBp) : percentText(discountBp);
 
   let icon = <AlertIcon width={20} height={20} className="mt-0.5 shrink-0 text-gold-700" />;
   let result: ReactNode = null;
@@ -143,7 +147,7 @@ export function PriceCheckPanel({ tierId, pricing, lines, limitBp, initialQuote,
         result = t.resultAboveMrp(formatPaise(price - (quote.mrpTotalPaise ?? 0)));
         break;
       case 'discount_over_limit':
-        result = t.resultOverLimit(percentTextUp(Math.max(0, quote.discountBp ?? 0)), limit);
+        result = t.resultOverLimit(savePct, limit);
         break;
     }
   }
@@ -169,7 +173,7 @@ export function PriceCheckPanel({ tierId, pricing, lines, limitBp, initialQuote,
           <dd className="text-ink-900">{calcPct ? t.calcLine(formatPaise(quote.pricePaise ?? 0), calcPct) : formatPaise(quote.pricePaise ?? 0)}</dd>
           <dt className="font-semibold text-ink-900">{t.customersSave}</dt>
           <dd className="text-ink-900">
-            {(quote.savingPaise ?? 0) > 0 ? t.saveLine(formatPaise(quote.savingPaise ?? 0), percentText(Math.max(0, quote.discountBp ?? 0))) : t.saveNothing}
+            {(quote.savingPaise ?? 0) > 0 ? t.saveLine(formatPaise(quote.savingPaise ?? 0), savePct) : t.saveNothing}
           </dd>
         </dl>
       ) : null}

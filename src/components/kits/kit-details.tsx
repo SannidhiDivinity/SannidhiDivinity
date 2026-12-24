@@ -30,11 +30,11 @@ export function KitDetails({ kit }: { kit: KitDetailDto }) {
     if (!t) return;
     setSelectedSlug(slug);
     const stock = messages.catalogue.stock[t.stockStatus];
-    // A price under ₹1 is never announced (review 2026-12-24): such a tier is out of stock and reads as that only.
+    // A price under ₹1 is never announced (review 2026-12-24): the tier reads as its name and its own stock status.
     setAnnouncement(
       isShownKitPrice(t.pricePaise)
         ? messages.kits.kit.tierSelected(t.name, formatPaise(t.pricePaise), stock)
-        : messages.kits.kit.tierSelectedNoPrice(t.name, messages.catalogue.stock.out_of_stock),
+        : messages.kits.kit.tierSelectedNoPrice(t.name, stock),
     );
     const path = pathname ?? window.location.pathname;
     window.history.replaceState(window.history.state, '', `${path}?${new URLSearchParams({ tier: slug }).toString()}`);
