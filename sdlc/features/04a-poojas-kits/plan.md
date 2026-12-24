@@ -230,3 +230,8 @@ FR / NFR (Part C §2.3): FR-1 / NFR-S1 14 · FR-2 12, 13 · FR-3 14 · FR-4, FR-
 - New `tests/db/kit-tier-token.test.ts` closes the AC-5 gap (activation moves the token; a save with the old one is refused).
 - Results: unit 5,617 pass, typecheck, lint, build clean; the four affected e2e files 114 pass.
 - Next: green CI; Raja for the test-setup line and the merge.
+
+#### orchestrator · merge gate · 2026-12-24
+- CI run on d024a43: every job green, 2,703 e2e pass, one flaky (`catalogue-images:197`).
+- Raja (03:38 UTC) chose "Merge and update dev": the one-line fix in `e2e/global-setup.ts` (approved 01 test code), merge once CI is green, then the kits migration on dev.
+- Next: green CI, merge, `apply-dev-migrations` with `20261225000100` and `04a-poojas-kits`; then Raja runs the kit seed.
