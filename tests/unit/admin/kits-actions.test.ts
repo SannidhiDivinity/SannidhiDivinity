@@ -42,12 +42,15 @@
 //                             (1) kits.getKitAdmin(db, id) BEFORE any write. null → NOT_FOUND (messages.api.errors.notFound,
 //                                 details { activatedTierIds: [] }). kit.updatedAt not the same instant as T (compare as
 //                                 timestamps to the microsecond, as Postgres does):
-//                                 - the kit read is ALREADY ACTIVE → a retry after a lost response (review 2026-12-24):
-//                                   success as a replay, { ok: true, replayed: true, data: { kit: <the kit read>,
-//                                   replayed: true, tiers: [] } }; no write (no setTierActive, no setKitActive, no
-//                                   second read);
-//                                 - otherwise → CONFLICT, message messages.adminCatalogue.errors.conflict,
-//                                   details EXACTLY { updatedAt: <kit.updatedAt read>, activatedTierIds: [] }; no write.
+//                                 - the kit read is ALREADY ACTIVE AND every submitted tierId is in the read's
+//                                   `tiers` with isActive true → a retry after a lost response (review 2026-12-24;
+//                                   tightened 2026-12-24 second review): success as a replay, { ok: true, replayed:
+//                                   true, data: { kit: <the kit read>, replayed: true, tiers: [] } }; no write (no
+//                                   setTierActive, no setKitActive, no second read);
+//                                 - otherwise (kit inactive, or any submitted tier inactive or absent from the read)
+//                                   → CONFLICT, message messages.adminCatalogue.errors.conflict, details EXACTLY
+//                                   { updatedAt: <kit.updatedAt read>, activatedTierIds: [] }; no write; nothing
+//                                   revalidated.
 //                             (2) kits.setTierActive(db, { tierId, active: true, expectedUpdatedAt }) for each pair IN ORDER;
 //                             (3) kits.getKitAdmin(db, id) again AFTER the last tier (activating a tier can set the kit's
 //                                 default tier and so move its token); null → NOT_FOUND with details { activatedTierIds:
@@ -884,9 +887,15 @@ describe('P5 activateKitAction: "Also activate n tiers" = token check, tiers in 
     expect([...revalidated()].sort()).toEqual([K, `${K}/${KIT}`, PC].sort());
   });
 
-  it('P5 retry after a lost response: stale kit token but the kit is ALREADY active → success as a replay with tiers [], nothing written', async () => {
+  // The tiers as getKitAdmin returns them (only the keys the action may read; AdminTier has more).
+  const tierRow = (id: string, isActive: boolean, updatedAt: string) => ({ id, isActive, isDefault: id === TIER, updatedAt });
+
+  it('P5 retry after a lost response: stale kit token, the kit AND every submitted tier already active → success as a replay with tiers [], nothing written', async () => {
     asSA();
-    const live = { kit: { id: KIT, name: 'Ganapathy Homam Kit', isActive: true, defaultTierId: TIER, updatedAt: T_FRESH }, tiers: [] };
+    const live = {
+      kit: { id: KIT, name: 'Ganapathy Homam Kit', isActive: true, defaultTierId: TIER, updatedAt: T_FRESH },
+      tiers: [tierRow(TIER, true, T3), tierRow(TIER2, true, T3), tierRow(TIER3, false, T)],
+    };
     kitsSvc.getKitAdmin.mockReset();
     kitsSvc.getKitAdmin.mockResolvedValue(live);
     const res = await call('activateKitAction', form(ACTIVATE_FIELDS));
@@ -894,6 +903,22 @@ describe('P5 activateKitAction: "Also activate n tiers" = token check, tiers in 
     expect(kitsSvc.getKitAdmin).toHaveBeenCalledTimes(1);
     expect(kitsSvc.setTierActive).not.toHaveBeenCalled();
     expect(kitsSvc.setKitActive).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one ticked tier still inactive', [tierRow(TIER, true, T3), tierRow(TIER2, false, T3)]],
+    ['one ticked tier missing from the read', [tierRow(TIER, true, T3)]],
+  ] as const)('P5 stale kit token on an already active kit but %s → CONFLICT before any write, no replay, nothing revalidated', async (_l, tiers) => {
+    asSA();
+    const live = { kit: { id: KIT, name: 'Ganapathy Homam Kit', isActive: true, defaultTierId: TIER, updatedAt: T_FRESH }, tiers };
+    kitsSvc.getKitAdmin.mockReset();
+    kitsSvc.getKitAdmin.mockResolvedValue(live);
+    const res = await call('activateKitAction', form(ACTIVATE_FIELDS));
+    expect(res).toEqual({ error: { code: 'CONFLICT', message: messages.adminCatalogue.errors.conflict, details: { updatedAt: T_FRESH, activatedTierIds: [] } } });
+    expect(kitsSvc.getKitAdmin).toHaveBeenCalledTimes(1);
+    expect(kitsSvc.setTierActive).not.toHaveBeenCalled();
+    expect(kitsSvc.setKitActive).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it('P5 control: the SAME token on an already active kit is no replay (the tiers are still activated, then the kit)', async () => {

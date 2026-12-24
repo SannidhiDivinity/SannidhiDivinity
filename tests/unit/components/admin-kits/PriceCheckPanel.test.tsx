@@ -30,7 +30,8 @@
 //             "Kit price" → formatPaise(pricePaise); for a calculated percent tier "{price}: items total less {pct}%,
 //               rounded" with pct = the typed discount value (trimmed);
 //             "Customers save" → "{saving} ({pct}% off the items total)" with pct = discountBp as percent text when
-//               savingPaise > 0, else "Nothing". "Percent text" everywhere here = PriceCheckStatus's rule: integer
+//               savingPaise > 0, else "Nothing" (over the limit: the rounded-up {p} below, second review 2026-12-24).
+//               "Percent text" everywhere here = PriceCheckStatus's rule: integer
 //               maths, truncated to one decimal, no trailing ".0" (1104 → "11", 993 → "9.9", 1697 → "16.9").
 //     The result line — the ONLY role="status" element of the panel, an <svg aria-hidden="true"> + text, changed once
 //     per settled change — by data.priceCheck:
@@ -41,7 +42,9 @@
 //                           "Change the limit" → /admin/kits/price-check. {p} (review 2026-12-24) = discountBp ROUNDED UP
 //                           to one decimal, written like percent text (no trailing ".0"): 1508 → "15.1", 1697 → "17",
 //                           2001 → "20.1", 1510 → "15.1", so {p} never reads as equal to or below the limit it exceeds.
-//                           This message only: "Customers save" keeps the truncated percent text.
+//                           In this state "Customers save" shows the SAME rounded-up {p} (second review 2026-12-24:
+//                           one panel never shows two percentages for one saving). Every other state keeps the
+//                           truncated percent text on "Customers save".
 //       null                the not-checkable text.
 //     onQuote(data).
 //   * { error }, a thrown action, or data null → result line "We couldn't check the price just now. It is checked again
@@ -245,18 +248,30 @@ describe('Part B §10.4 PriceCheckPanel', () => {
   });
 
   it.each([
-    // [label, discountBp, limitBp, shown percent, saving-line percent (truncated)]
-    ['items ₹1,000.99, price ₹850: 1,508 bp over a 15% limit', 1508, 1500, '15.1', '15'],
-    ['1,501 bp over a 15% limit', 1501, 1500, '15.1', '15'],
+    // [label, discountBp, limitBp, shown percent, saving-line percent (the same rounded-up figure, second review 2026-12-24)]
+    ['items ₹1,000.99, price ₹850: 1,508 bp over a 15% limit', 1508, 1500, '15.1', '15.1'],
+    ['1,501 bp over a 15% limit', 1501, 1500, '15.1', '15.1'],
     ['1,510 bp (exactly one decimal) over a 15% limit', 1510, 1500, '15.1', '15.1'],
-    ['1,697 bp over a 15% limit', 1697, 1500, '17', '16.9'],
+    ['1,697 bp over a 15% limit', 1697, 1500, '17', '17'],
     ['1,260 bp over a 12.5% limit', 1260, 1250, '12.6', '12.6'],
-  ] as const)('AC-13 over-limit message rounds UP to one decimal, never reading as at or below the limit: %s', (_l, bp, limitBp, shown, saving) => {
+  ] as const)('AC-13 over-limit message rounds UP to one decimal, never reading as at or below the limit, and "Customers save" shows the same figure: %s', (_l, bp, limitBp, shown, saving) => {
     const quote = tierQuote({ priceCheck: 'discount_over_limit', itemsTotalPaise: 100099, mrpTotalPaise: 110000, pricePaise: 85000, savingPaise: 15099, discountBp: bp });
     render(<Panel {...base} limitBp={limitBp} initialQuote={quote} />);
     const limit = pctText(limitBp);
     expect(result()).toHaveTextContent(TIER.resultOverLimit(shown, limit));
     expect(result().textContent).not.toContain(`The discount is ${limit}%`);
+    expect(dd(TIER.customersSave)).toHaveTextContent(TIER.saveLine(rupees(15099), saving));
+  });
+
+  it.each([
+    // [label, discountBp, limitBp, truncated saving-line percent]: not over the limit → never rounded up
+    ['ok, 1,508 bp within a 20% limit', 1508, 2000, '15'],
+    ['ok, 1,697 bp within a 20% limit', 1697, 2000, '16.9'],
+    ['ok, 993 bp within a 12.5% limit', 993, 1250, '9.9'],
+  ] as const)('AC-13 outside the over-limit state "Customers save" keeps the truncated figure: %s', (_l, bp, limitBp, saving) => {
+    const quote = tierQuote({ priceCheck: 'ok', itemsTotalPaise: 100099, mrpTotalPaise: 110000, pricePaise: 85000, savingPaise: 15099, discountBp: bp });
+    render(<Panel {...base} limitBp={limitBp} initialQuote={quote} />);
+    expect(result()).toHaveTextContent(TIER.resultOk(pctText(limitBp)));
     expect(dd(TIER.customersSave)).toHaveTextContent(TIER.saveLine(rupees(15099), saving));
   });
 

@@ -64,6 +64,8 @@ export const KITS_FORMATTERS: Record<string, readonly (readonly [readonly unknow
   ],
   'kits.typePoojas': [[['Vratam'], 'Vratam poojas']],
   'kits.kit.tierSelected': [[['Standard', '₹716', 'In stock'], 'Standard selected. ₹716. In stock.']],
+  /** A tier priced under ₹1 is announced without a price (second review 2026-12-24). */
+  'kits.kit.tierSelectedNoPrice': [[['Complete', 'Out of stock'], 'Complete selected. Out of stock.']],
 };
 
 /** Copy helpers for tests (pure; mirror the formatters above). */
@@ -106,6 +108,7 @@ export const K = {
   poojaCount: (n: number) => `${n} ${n === 1 ? 'pooja' : 'poojas'}`,
   typePoojas: (t: string) => `${t} poojas`,
   tierSelected: (tier: string, price: string, stock: string) => `${tier} selected. ${price}. ${stock}.`,
+  tierSelectedNoPrice: (tier: string, stock: string) => `${tier} selected. ${stock}.`,
   /** Reused 02 strings (catalogue.*), written out here. */
   viewAll: 'View all',
   shopProducts: 'Shop products',

@@ -12,7 +12,10 @@
 // - On a tier change (TierChooser onSelect): price block and contents switch in place (all tiers are in the props, no
 //   server round trip); the status region holds
 //     messages.kits.kit.tierSelected(tier.name, formatPaise(tier.pricePaise), catalogue.stock[tier.stockStatus])
-//   e.g. "Complete selected. ₹1,195. Out of stock."; and the URL becomes `<pathname>?tier=<slug>` with REPLACE
+//   e.g. "Complete selected. ₹1,195. Out of stock."; a tier priced under ₹1 (pricePaise < 100, second review
+//   2026-12-24) is announced WITHOUT a price, with that tier's own stock status text:
+//     messages.kits.kit.tierSelectedNoPrice(tier.name, catalogue.stock[tier.stockStatus])  ("Complete selected. Out of stock.")
+//   (no "₹" in the announcement); ₹1 (100 paise) and above use tierSelected; and the URL becomes `<pathname>?tier=<slug>` with REPLACE
 //   semantics (window.history.replaceState or useRouter().replace(…, { scroll: false })), never a push.
 // - One tier: no chooser, no radio, and the tier name is not shown (the page reads as a single kit).
 // - English only: no Tamil name of the kit, tier, pooja or items. No "Add to cart", quantity, wishlist or rating.
@@ -150,6 +153,33 @@ describe('KitDetails: tier change with JavaScript (A11Y-4, A11Y-5)', () => {
     expect(t).not.toContain('You save');
     expect(t).toContain(K.includedSummary(4));
     expect(announced()).toBe(K.tierSelected('Basic', '₹244', K.stock.in_stock));
+  });
+
+  it.each([
+    ['out of stock, 50 paise', 50, 'out_of_stock'],
+    ['out of stock, 0 paise', 0, 'out_of_stock'],
+    ['out of stock, 99 paise (just under ₹1)', 99, 'out_of_stock'],
+    ['low stock, 50 paise (the tier\'s own status, not a fixed "Out of stock")', 50, 'low_stock'],
+    ['in stock, 99 paise', 99, 'in_stock'],
+  ] as const)('A11Y-4 a tier priced under ₹1 is announced with no price and its own stock status text: %s', async (_l, pricePaise, stockStatus) => {
+    const base = kitDetail();
+    const kit = { ...base, tiers: base.tiers.map((t) => (t.slug === 'complete' ? { ...t, pricePaise, stockStatus } : t)) };
+    render(<KitDetails kit={kit} />);
+    await act(async () => {
+      fireEvent.click(radio('Complete'));
+    });
+    expect(announced()).toBe(K.tierSelectedNoPrice('Complete', K.stock[stockStatus]));
+    expect(announced()).not.toContain('₹');
+  });
+
+  it('A11Y-4 control: a tier at exactly ₹1 (100 paise) is announced with its price', async () => {
+    const base = kitDetail();
+    const kit = { ...base, tiers: base.tiers.map((t) => (t.slug === 'complete' ? { ...t, pricePaise: 100 } : t)) };
+    render(<KitDetails kit={kit} />);
+    await act(async () => {
+      fireEvent.click(radio('Complete'));
+    });
+    expect(announced()).toBe(K.tierSelected('Complete', '₹1', K.stock.out_of_stock));
   });
 
   it('A11Y-4 the URL gets ?tier=<slug> with replace semantics, never a new history entry', async () => {

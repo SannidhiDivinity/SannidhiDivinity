@@ -8,10 +8,14 @@
 // "Contents", "Price", "Price check" in that order; document titles exactly as §16 (TITLES), different for different
 // pages; every /admin/kits* page has the `nav` "Kit sections" (4 links), and on the four section roots the matching
 // link carries aria-current="page" (the only one that does); every nav landmark has a unique label; one <main>.
+// Price check page (second review 2026-12-24): the row h3s ("{kit} · {tier}") sit under their OWN h2, visually hidden,
+// whose text is the table caption's text (PRICE_CHECK.caption, "Tiers needing a price check"), never under the
+// "Discount warning" h2 of the limit form; that h2 comes after the form's h2 and before the first row.
 // Not red first (plan step 27b): the screens exist when this runs; the negative control is logged in the handoff.
 import { expect, test } from '@playwright/test';
 import { storageStatePath } from '../../tests/fixtures/users';
 import { expectHeadingOutline, expectUniqueNavLabels } from '../helpers/admin-a11y';
+import { PRICE_CHECK } from '../../tests/fixtures/admin-kits-copy';
 import { kitSections } from '../helpers/admin-kits';
 import { ADMIN_SCREENS, expectH2Order, SUBNAV_LINK } from '../helpers/kits-a11y';
 
@@ -36,6 +40,38 @@ test.describe('A11Y-18 admin kit headings, titles and landmarks (hosted-safe)', 
         await expect(current).toHaveText(SUBNAV_LINK[screen.current]);
       }
       await expectUniqueNavLabels(page, screen.id);
+    });
+  }
+
+  for (const screen of ADMIN_SCREENS.filter((s) => s.current === 'priceCheck')) {
+    test(`A11Y-18 ${screen.id}: price-check rows sit under their own visually hidden h2 named as the table caption`, async ({ page }) => {
+      const res = await page.goto(screen.path);
+      expect(res?.status(), screen.path).toBe(200);
+      const caption = page.getByRole('main').locator('table caption');
+      await expect(caption).toHaveCount(1);
+      await expect(caption).toHaveText(PRICE_CHECK.caption);
+      const outline = await page
+        .getByRole('main')
+        .locator('h1, h2, h3, h4, h5, h6')
+        .evaluateAll((els) =>
+          els.map((e) => {
+            const r = e.getBoundingClientRect();
+            return { level: Number(e.tagName.slice(1)), text: (e.textContent ?? '').replace(/\s+/g, ' ').trim(), inTable: e.closest('table') !== null, w: r.width, h: r.height };
+          }),
+        );
+      const rows = outline.filter((h) => h.inTable && h.level === 3);
+      expect(rows.length, `${screen.id}: the fixture tiers give at least one price-check row`).toBeGreaterThan(0);
+      outline.forEach((h, i) => {
+        if (!(h.inTable && h.level === 3)) return;
+        const parent = outline.slice(0, i).reverse().find((x) => x.level < 3);
+        expect(parent?.level, `${screen.id}: "${h.text}" sits under an h2`).toBe(2);
+        expect(parent?.text, `${screen.id}: "${h.text}" sits under the caption h2, not "${parent?.text}"`).toBe(PRICE_CHECK.caption);
+      });
+      const own = outline.filter((h) => h.level === 2 && h.text === PRICE_CHECK.caption);
+      expect(own, `${screen.id}: exactly one h2 "${PRICE_CHECK.caption}"`).toHaveLength(1);
+      expect(own[0]!.w <= 1 && own[0]!.h <= 1, `${screen.id}: the caption h2 is visually hidden (${own[0]!.w}x${own[0]!.h})`).toBe(true);
+      const h2s = outline.filter((h) => h.level === 2).map((h) => h.text);
+      expect(h2s.indexOf(PRICE_CHECK.discountWarning), `${screen.id}: the limit form h2 comes before the rows' h2`).toBeLessThan(h2s.indexOf(PRICE_CHECK.caption));
     });
   }
 
