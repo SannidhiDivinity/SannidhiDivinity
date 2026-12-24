@@ -1,9 +1,9 @@
 # Spec: Cart (05a)
-Intent: ./intent.md (approved 2026-12-24) · Status: draft, waiting for Raja · Date: 2026-12-24
+Intent: ./intent.md (approved 2026-12-24) · Status: approved (Raja, 2026-12-24, S1–S13 as recommended; the build waits for Raja to start it) · Date: 2026-12-24
 Parts: §0 decisions (this page) · A technical (architect) · B screens (designer) · C tests (tester). Where parts differ, AC text wins, then Part B copy.
 Not built: nothing in this document exists in the code yet. The database design was run on a throwaway PostgreSQL 16; CI on PostgreSQL 17 is still to come.
 
-## §0 Decisions for Raja
+## §0 Decisions for Raja (approved 2026-12-24 as recommended)
 | # | Decision | Recommended | Alternative and its cost |
 |---|---|---|---|
 | S1 | A master switch for the cart | Yes, off by default. Nothing about the cart shows until you turn it on, so R1 stays browse-only. A delivery fee must be set first (₹0 is allowed). | No switch: R1 would show a cart nobody can pay from |
