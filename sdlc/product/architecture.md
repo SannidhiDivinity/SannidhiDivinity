@@ -6,7 +6,7 @@ Status: approved · Updated: 2026-12-23
 - Supabase: Postgres (constraints and functions enforce stock and booking rules), Auth (email OTP/magic link; phone OTP when an SMS provider is chosen), Storage (product images).
 - Tailwind CSS with brand tokens: maroon, gold, ivory; serif headings, sans body.
 - Zod for request validation. Vitest + React Testing Library (unit), pgTAP via Supabase CLI (DB/RLS), Playwright (e2e).
-- GitHub Actions (CI), Vercel (hosting). Razorpay (payments, from feature 05).
+- GitHub Actions (CI), Vercel (hosting). Razorpay (payments, from feature 05b).
 
 ## Core entities
 Six groups, per the build plan: identity (profiles, staff_roles, addresses, audit_log), catalogue and inventory (categories → products → product_variants → inventory_levels, stock_movements, stock_reservations), poojas and kits (poojas → kits → kit_tiers → kit_tier_components → product_variants), orders and payments, priests and bookings. A kit never holds stock; it is a recipe of variants. Each feature adds only the tables it needs.
@@ -85,3 +85,6 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-23 | Kit price allocation to included items by largest remainder (exact paise), frozen by 05 on order lines | GST may need per-item values (intent note 2) | 04a/05 |
 | 2026-12-23 | Public kit/pooja reads only via SECURITY DEFINER read functions (same rule as 02); raw kit tables SA-only; lock order kit → tier → variants | Security; deadlock-free | 04a |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |
+| 2026-12-24 | 05 split: 05a cart → 04b custom kits → 05b checkout and payments; order handling (07a) and go-live (08a) move into R2 | Raja; checkout is built once, and R2 can take real orders | 05a/05b/07a/08a |
+| 2026-12-24 | Delivery: one flat fee, free above an order amount; both admin-configurable | Raja; mockup | 05a |
+| 2026-12-24 | Payment that arrives after the hold ended: accept if everything is still in stock, else automatic full refund | Raja | 05b |
