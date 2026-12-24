@@ -12,7 +12,7 @@ out of shell history). Never paste the password, URI or any key into chat, an is
 Before you start: the 04a PR is merged to `main`, CI on `main` is green and the Vercel Preview of `main` has deployed.
 
 ## 0. What is on dev now? (read only; do not assume)
-The roadmap last recorded the 03a and 03b dev migrations as pending. Claude cannot see dev, so confirm it:
+Expected: 03a and 03b are already there (apply run 51363187672, green, 2026-12-23 15:01 UTC), so step 2 only. Confirm it first:
 - **Actions → apply-dev-migrations**: is there a green run for `03b-stock-ops-pricing`? Or
 - the evidence file `migration-list-before.txt` of the latest nightly / apply run, or `npx supabase migration list
   --linked` from the repo on `main`. Read the Remote column for `20261223000100` (03a), `20261224000100` and

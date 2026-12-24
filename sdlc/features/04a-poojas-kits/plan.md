@@ -67,7 +67,7 @@ Each step: tester writes the listed tests first and logs the expected red reason
 - [x] 25. **Menu and home go live** (AC-20, FR-8, P4): `mainNavItems(offerings)`, header fail-soft, offerings card "Explore kits", "Popular Pooja Kits" rail. — tests first: `main-nav-offerings.test.tsx` (4 combinations; error / missing function → no links, page renders; one call per request), `e2e/catalogue/kits-home-nav.spec.ts` (A11Y-3, A11Y-9 data branch hosted-safe, rail ≤ 4), `e2e/admin/kits-visibility.spec.ts` (`@writes @local-only`: A11Y-9 no-data branch, AC-14 HTML, AC-20/23 after an activation), gated §6 #4 `home.spec.ts` — proof: unit, build; **Push**: CI full suite.
 - [x] 26. **Speed gate complete** (AC-34). — tests first: `kits-speed.test.ts` TTFB cases (`/kits`, `/kits/[slug]`, `/poojas`, `/admin/kits`, tier editor ≤ 500 ms; 03a product page TTFB informational) — proof: CI `perf`. Red → builder (SQL / page) or `Blocked - needs architect`; no budget change.
 - [x] 27a. **Storefront accessibility sweep** (27a and 27b check finished screens, so they are not red first; the tester logs one negative control per spec). — tests first: `e2e/a11y/kits-{axe,layout,landmarks,motion}.spec.ts` (A11Y-1, 2, 15–18, 21 storefront states; empty states `@local-only`) — proof: all six commands; CI e2e. ∥ 27b.
-- [x] 27b. **Admin accessibility sweep.** — tests first: `e2e/a11y/admin-kits-{axe,layout,forms,landmarks,keyboard,motion}.spec.ts` (A11Y-1, 2 incl. 40 lines × 60-char names, 10, 11, 15–19, 21) — proof: all six commands; **Push**: CI full suite green twice with 0 flaky (03b merge bar). ∥ 27a.
+- [ ] 27b. **Admin accessibility sweep.** — tests first: `e2e/a11y/admin-kits-{axe,layout,forms,landmarks,keyboard,motion}.spec.ts` (A11Y-1, 2 incl. 40 lines × 60-char names, 10, 11, 15–19, 21) — proof: all six commands; **Push**: CI full suite green twice with 0 flaky (03b merge bar). ∥ 27a.
 - [x] 28. **Dev deploy guide (planner)** `deploy-dev.md` (03b format): spec §4.5 rollout order (pending 03a/03b first, then `apply-dev-migrations.yml` with `checks=04a-poojas-kits`, kit seed `npm run seed:catalogue -- --target dev`, one dev regression, AC-38 checklist by Raja); expected nightly states before / after; rollback refusal rule. — tests first: none (doc) — proof: reviewer reads it. ∥ any step after 8.
 
 ## Risks and rollback
@@ -149,6 +149,8 @@ FR / NFR (Part C §2.3): FR-1 / NFR-S1 14 · FR-2 12, 13 · FR-3 14 · FR-4, FR-
 
 - **P5 token order (orchestrator, 2026-12-23).** Activating a tier can set the kit's default tier, which moves the kit's token, so activating the kit afterwards with the page's token would always say "someone else changed this". `activateKitAction` now, when tiers are ticked: (1) reads the kit and refuses CONFLICT if its token is not the submitted one, before any write; (2) activates the tiers; (3) re-reads the token and activates the kit with it; (4) if a tier is refused after others were activated, revalidates the kit pages so a retry carries fresh tokens. No SQL change.
 
+- **A11Y-8, new tiers without JavaScript (2026-12-24).** Without JavaScript an existing tier can be re-priced and `?copy=` works, but a brand-new tier cannot be priced and the pricing mode cannot be switched. Admin only; storefront pages work fully without JavaScript. Listed in the PR for Raja.
+
 ## Session log
 ### 2026-12-23 (orchestrator)
 - Done: intent approved by Raja (decision card, 19:21 UTC: Q1–Q4 option (a), split into 04a and 04b). Spec drafted by architect, designer and tester, merged; conflicts in spec "Problems found and fixed".
@@ -219,3 +221,12 @@ FR / NFR (Part C §2.3): FR-1 / NFR-S1 14 · FR-2 12, 13 · FR-3 14 · FR-4, FR-
 - Backlog, not 04a [Likely]: with more than 1,000 categories the admin category pages miss the newest ones (`loadCategoryTree` reads one page of 1,000).
 - Dev today: 03a and 03b migrations were applied on 2026-12-23 15:01 UTC (run 51363187672), so 04a needs only version `20261225000100`.
 - Next: verifier on a full green CI run; Raja for the merge.
+
+#### reviewer, verifier, builder, tester · second review · 2026-12-24
+- CI run 51480101928 on 96cb251: every job green, 2,699 e2e pass, one flaky (`catalogue-images:197`, cause above).
+- Verifier: PASS. SQL equals §4.2/§4.4, types match, rollback round trip clean, exactly the 8 authorised approved tests changed. AC-38 is manual. The "within 60 s" of AC-14 and AC-25 is proven by the cache header only.
+- Re-review: 2 Important, 6 Nits, all fixed. The replay after a lost response now needs every ticked tier to be active too; one percentage per panel; the announcement uses the tier's own status; hidden h2 on the price check; deploy guide states what dev holds; A11Y-8 limit recorded above; 27b unticked until its proof exists.
+- Accepted, with reasons: N7 (after a partial refusal the dialog does not list the tiers already activated; the refreshed page shows them as active). N9: A2 is named in the PR; commit trailers name the model that did the work (Opus 5.6), the decision log still says 5.5.
+- New `tests/db/kit-tier-token.test.ts` closes the AC-5 gap (activation moves the token; a save with the old one is refused).
+- Results: unit 5,617 pass, typecheck, lint, build clean; the four affected e2e files 114 pass.
+- Next: green CI; Raja for the test-setup line and the merge.
