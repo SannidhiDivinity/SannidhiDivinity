@@ -1,6 +1,6 @@
 # Intent: Cart, checkout and payments (05)
-Author: Claude (planner) for Raja · Status: draft · Date: 2026-12-24
-Roadmap item: 05 cart-checkout-payments, proposed split into 05a (cart) and 05b (checkout and payments) · Release: R2 · Moves product metrics: orders per week; share of orders that include a kit.
+Author: Claude (planner) for Raja · Status: approved (Raja, 2026-12-24, Q1–Q4 option (a)) · Date: 2026-12-24
+Roadmap item: 05 cart-checkout-payments, split into 05a (cart) and 05b (checkout and payments); this intent covers both · Release: R2 · Moves product metrics: orders per week; share of orders that include a kit.
 Needs: schema lock and architecture lock, both free on the roadmap [Certain]. Depends on 02 and 04a, both shipped [Certain].
 
 ## Problem
@@ -67,7 +67,7 @@ Browsing, search, prices and availability rules for products and kits; existing 
 - **Razorpay test account,** before 05b is tried on dev.
 - **Accountant's answer on GST,** before real sales.
 
-## Open questions for Raja
+## Open questions for Raja (answered 2026-12-24: option (a), the recommendation, for Q1–Q4)
 1. **How should 05 be split?**
    (a) 05a cart, then 04b custom kits, then 05b checkout and payments; (b) all of 05, then 04b.
    **Recommend (a).** Checkout is built once, after every kind of kit is in the cart, and each part stays reviewable. *Downside:* the first test payment comes about two weeks later [Likely].
