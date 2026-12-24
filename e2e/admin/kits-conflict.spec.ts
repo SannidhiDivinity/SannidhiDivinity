@@ -89,10 +89,11 @@ test.describe('A11Y-14 stale edit (@writes)', () => {
       expect(theirs.fixed_price_paise).toBe('9000');
       const auditAfterA = await auditCount(basic.id);
 
-      // B (opened before A saved): removes the wicks and asks ₹95; waits for its price check to settle on ₹95
+      // B (opened before A saved): removes the wicks and asks ₹45 (Camphor alone: items ₹50, MRP total ₹60, so the
+      // price passes AC-7); waits for its price check to settle on ₹45
       await b.getByRole('button', { name: TIER.removeName(WCK.sku), exact: true }).click();
-      await kitPrice(b).fill('95');
-      await expect(priceCheck(b).getByRole('definition').filter({ hasText: rupees(9500) })).toHaveCount(1);
+      await kitPrice(b).fill('45');
+      await expect(priceCheck(b).getByRole('definition').filter({ hasText: rupees(4500) })).toHaveCount(1);
       await saveTier(b).click();
 
       const heading = b.getByRole('heading', { name: EDITOR.conflictHeading, exact: true });
@@ -101,7 +102,7 @@ test.describe('A11Y-14 stale edit (@writes)', () => {
       await expect(alert).toContainText(`${EDITOR.someone} saved this tier at `);
       await expect(alert).toContainText('after you opened it. Your changes are not saved yet.');
       await expect(alert).toContainText(CONFLICT.difference(TIER.contents, EDITOR.itemsCount(2), EDITOR.itemsCount(1)));
-      await expect(alert).toContainText(CONFLICT.difference(TIER.kitPriceLabel, rupees(9000), rupees(9500)));
+      await expect(alert).toContainText(CONFLICT.difference(TIER.kitPriceLabel, rupees(9000), rupees(4500)));
       // nothing of theirs is overwritten yet
       expect(await tierDb(basic.id)).toEqual(theirs);
       expect(await linesDb(basic.id)).toEqual([
@@ -109,11 +110,11 @@ test.describe('A11Y-14 stale edit (@writes)', () => {
         { variant_id: WCK.id, role: 'included', quantity: 2 },
       ]);
       expect(await auditCount(basic.id)).toBe(auditAfterA);
-      await expect(kitPrice(b)).toHaveValue('95');
+      await expect(kitPrice(b)).toHaveValue('45');
 
       await alert.getByRole('button', { name: CONFLICT.saveMine, exact: true }).click();
       await expect(b.getByText(TIER.tierSaved('Basic'), { exact: true })).toBeVisible();
-      expect((await tierDb(basic.id)).fixed_price_paise).toBe('9500');
+      expect((await tierDb(basic.id)).fixed_price_paise).toBe('4500');
       expect(await linesDb(basic.id)).toEqual([{ variant_id: CAM.id, role: 'included', quantity: 1 }]);
       expect(await auditCount(basic.id)).toBe(auditAfterA + 1);
     } finally {

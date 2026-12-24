@@ -12,7 +12,7 @@ import { expect, test, type APIResponse } from '@playwright/test';
 import { KIT_A, KIT_B, KIT_C, POOJAS, VISIBLE_KITS, VISIBLE_POOJAS } from '../../tests/fixtures/kits';
 import { expectPublicCache } from '../helpers/catalogue';
 
-const KIT_CARD_KEYS = ['image', 'name', 'nameTa', 'pooja', 'priceVaries', 'pricePaise', 'slug', 'stockStatus', 'tierCount'];
+const KIT_CARD_KEYS = ['image', 'name', 'nameTa', 'pooja', 'pricePaise', 'priceVaries', 'slug', 'stockStatus', 'tierCount'];
 const KIT_DETAIL_KEYS = ['description', 'image', 'name', 'nameTa', 'pooja', 'selectedTierSlug', 'slug', 'tiers'];
 const TIER_KEYS = ['description', 'included', 'isDefault', 'isPopular', 'itemsTotalPaise', 'name', 'nameTa', 'optional', 'pricePaise', 'savingPaise', 'slug', 'stockStatus'];
 const LINE_KEYS = ['image', 'pricePaise', 'productName', 'productNameTa', 'productSlug', 'quantity', 'sku', 'stockStatus', 'variantLabel', 'variantLabelTa'];
@@ -69,7 +69,9 @@ test('AC-25 GET /api/v1/kits: fixture kit cards (AC-23 price, "From", best statu
   expect(indexOf(slugs, KIT_A.slug)).toBeLessThan(indexOf(slugs, KIT_B.slug));
   expect(slugs).not.toContain(KIT_C.slug);
   const a = data.find((k) => k.slug === KIT_A.slug)!;
-  expect(a).toMatchObject({ name: KIT_A.name, pooja: { slug: POOJAS.ganapathy.slug, name: POOJAS.ganapathy.name }, ...KIT_A.card, stockStatus: KIT_A.card.status });
+  // the fixture's `status` is the DTO's `stockStatus`: map it, never spread it (the DTO has no `status` key)
+  const { status: aStatus, ...aCard } = KIT_A.card;
+  expect(a).toMatchObject({ name: KIT_A.name, pooja: { slug: POOJAS.ganapathy.slug, name: POOJAS.ganapathy.name }, ...aCard, stockStatus: aStatus });
   const b = data.find((k) => k.slug === KIT_B.slug)!;
   expect(b).toMatchObject({ name: KIT_B.name, pooja: null, pricePaise: KIT_B.card.pricePaise, priceVaries: false, stockStatus: 'low_stock', tierCount: 1 });
 });

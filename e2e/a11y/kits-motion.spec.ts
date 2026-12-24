@@ -73,7 +73,7 @@ test.describe('A11Y-17 colour never alone, forced colors (hosted-safe)', () => {
     const oos = complete.getByText(K.stock.out_of_stock, { exact: true });
     await expect(oos).toBeVisible();
     // the "Out of stock" line carries its icon (its own element or the line that holds it)
-    await expectTextAndIcon(oos.locator('xpath=ancestor-or-self::*[.//svg][1]'), 'Complete tier "Out of stock" line');
+    await expectTextAndIcon(oos.locator('xpath=ancestor-or-self::*[.//*[local-name()="svg"]][1]'), 'Complete tier "Out of stock" line');
     await expect(group.locator('label').filter({ hasText: /^\s*Standard/ }).getByText(K.popular, { exact: true })).toBeVisible();
     await expect(main(page).getByText(K.stock.in_stock, { exact: true }).first()).toBeVisible();
   });

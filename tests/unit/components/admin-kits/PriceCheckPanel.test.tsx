@@ -37,8 +37,11 @@
 //       ok                  "Looks right. … within your {limit}% limit."            (limit = limitBp as percent text)
 //       above_items_total   "The kit costs {price − items total} more than buying the items separately. …"
 //       above_mrp_total     "The kit price is {price − MRP total} above the MRP total. …"
-//       discount_over_limit "The discount is {discountBp as percent text}%, more than your {limit}% limit. …" plus a link
-//                           "Change the limit" → /admin/kits/price-check
+//       discount_over_limit "The discount is {p}%, more than your {limit}% limit. …" plus a link
+//                           "Change the limit" → /admin/kits/price-check. {p} (review 2026-12-24) = discountBp ROUNDED UP
+//                           to one decimal, written like percent text (no trailing ".0"): 1508 → "15.1", 1697 → "17",
+//                           2001 → "20.1", 1510 → "15.1", so {p} never reads as equal to or below the limit it exceeds.
+//                           This message only: "Customers save" keeps the truncated percent text.
 //       null                the not-checkable text.
 //     onQuote(data).
 //   * { error }, a thrown action, or data null → result line "We couldn't check the price just now. It is checked again
@@ -221,7 +224,7 @@ describe('Part B §10.4 PriceCheckPanel', () => {
     });
     expect(within(panel()).queryByText(TIER.checking)).toBeNull();
     expect(container.querySelector('dl')).not.toHaveAttribute('aria-busy', 'true');
-    expect(result()).toHaveTextContent(TIER.resultOverLimit('16.9', '15'));
+    expect(result()).toHaveTextContent(TIER.resultOverLimit('17', '15'));
     expect(within(panel()).getByRole('link', { name: TIER.changeLimit })).toHaveAttribute('href', '/admin/kits/price-check');
   });
 
@@ -229,7 +232,7 @@ describe('Part B §10.4 PriceCheckPanel', () => {
     ['ok', tierQuote(), TIER.resultOk('12.5')],
     ['above_items_total', tierQuote({ priceCheck: 'above_items_total', pricePaise: 49900, itemsTotalPaise: 44800, savingPaise: 0, discountBp: -1138 }), TIER.resultAboveItems(rupees(5100))],
     ['above_mrp_total', tierQuote({ priceCheck: 'above_mrp_total', pricePaise: 30000, itemsTotalPaise: 21900, mrpTotalPaise: 24900, savingPaise: 0, discountBp: -3698 }), TIER.resultAboveMrp(rupees(5100))],
-    ['discount_over_limit', tierQuote({ priceCheck: 'discount_over_limit', pricePaise: 119500, itemsTotalPaise: 149400, savingPaise: 29900, discountBp: 2001 }), TIER.resultOverLimit('20', '12.5')],
+    ['discount_over_limit', tierQuote({ priceCheck: 'discount_over_limit', pricePaise: 119500, itemsTotalPaise: 149400, savingPaise: 29900, discountBp: 2001 }), TIER.resultOverLimit('20.1', '12.5')],
     ['null (no included item)', tierQuote({ priceCheck: null, includedCount: 0, itemsTotalPaise: null, mrpTotalPaise: null, pricePaise: null, savingPaise: null, discountBp: null }), TIER.notCheckable],
   ] as const)('AC-13 / A11Y-12 %s → its Part B §10.4 result line with an icon', async (_s, quote, text) => {
     preview.mockImplementation(async () => ({ ok: true, data: quote }));
@@ -239,6 +242,22 @@ describe('Part B §10.4 PriceCheckPanel', () => {
     expect(result()).toHaveTextContent(text);
     expect(result().querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     if (quote.priceCheck !== 'discount_over_limit') expect(within(panel()).queryByRole('link', { name: TIER.changeLimit })).toBeNull();
+  });
+
+  it.each([
+    // [label, discountBp, limitBp, shown percent, saving-line percent (truncated)]
+    ['items ₹1,000.99, price ₹850: 1,508 bp over a 15% limit', 1508, 1500, '15.1', '15'],
+    ['1,501 bp over a 15% limit', 1501, 1500, '15.1', '15'],
+    ['1,510 bp (exactly one decimal) over a 15% limit', 1510, 1500, '15.1', '15.1'],
+    ['1,697 bp over a 15% limit', 1697, 1500, '17', '16.9'],
+    ['1,260 bp over a 12.5% limit', 1260, 1250, '12.6', '12.6'],
+  ] as const)('AC-13 over-limit message rounds UP to one decimal, never reading as at or below the limit: %s', (_l, bp, limitBp, shown, saving) => {
+    const quote = tierQuote({ priceCheck: 'discount_over_limit', itemsTotalPaise: 100099, mrpTotalPaise: 110000, pricePaise: 85000, savingPaise: 15099, discountBp: bp });
+    render(<Panel {...base} limitBp={limitBp} initialQuote={quote} />);
+    const limit = pctText(limitBp);
+    expect(result()).toHaveTextContent(TIER.resultOverLimit(shown, limit));
+    expect(result().textContent).not.toContain(`The discount is ${limit}%`);
+    expect(dd(TIER.customersSave)).toHaveTextContent(TIER.saveLine(rupees(15099), saving));
   });
 
   it('AC-11 server numbers only: the figures are the quote\'s, not sums of the lines', async () => {

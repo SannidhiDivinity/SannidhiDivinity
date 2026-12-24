@@ -104,12 +104,13 @@ test.describe('AC-14 drift reaches the storefront', () => {
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('main')).toContainText('₹50');
 
-    await kitSql('update public.product_variants set price_paise = $2 where id = $1', [cam.id, 6500]);
+    // ₹55 stays within Camphor's MRP (₹60): the database refuses a price above MRP (02 CHECK).
+    await kitSql('update public.product_variants set price_paise = $2 where id = $1', [cam.id, 5500]);
     try {
       res = await page.goto(`/kits/${kit.slug}`);
       expect(res?.status()).toBe(200);
       const text = (await page.getByRole('main').innerText()).replace(/\s+/g, ' ');
-      expect(text).toContain('₹65');
+      expect(text).toContain('₹55');
       expect(text).not.toMatch(/₹50(?!\d)/);
       expect(res?.headers()['cache-control'] ?? '').not.toMatch(/s-maxage/);
 
@@ -117,7 +118,7 @@ test.describe('AC-14 drift reaches the storefront', () => {
       expect(api.status()).toBe(200);
       expect(api.headers()['cache-control']).toBe('public, s-maxage=60, stale-while-revalidate=300');
       const body = (await api.json()) as { data: { tiers: { pricePaise: number }[] } };
-      expect(body.data.tiers[0].pricePaise).toBe(6500);
+      expect(body.data.tiers[0].pricePaise).toBe(5500);
     } finally {
       await kitSql('update public.product_variants set price_paise = $2 where id = $1', [cam.id, cam.pricePaise]);
     }

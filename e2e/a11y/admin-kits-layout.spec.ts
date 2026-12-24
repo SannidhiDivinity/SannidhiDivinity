@@ -184,7 +184,8 @@ test.describe('A11Y-2 / A11Y-16 / A11Y-19 seeded tier editor states (@writes)', 
     expect(items.every((it) => it.productName.length === 60)).toBe(true);
     await page.goto(kitPaths.tier(k.id, k.tiers.standard.id));
     await expect(page.getByText(TIER.counter(40, 0, 40), { exact: true })).toBeVisible();
-    await expect(main(page).getByText(items[0].productName, { exact: true })).toBeVisible();
+    // a recipe line names its item "{product}, {label}" (Part B §10.2; recipe-editor itemText)
+    await expect(main(page).getByText(`${items[0].productName}, ${items[0].label}`, { exact: true })).toBeVisible();
     await fits(page, '40-line tier editor');
     await expect(recipeButtons(page)).toHaveCount(40 * 4);
     await expectStockTargets(page, '40-line recipe', main(page).getByRole('list', { name: TIER.includedHeading }));

@@ -18,7 +18,7 @@
 //   4. success → { ok: true, data, replayed? } (replayed copied from a service result that has one; upload, preview and
 //      search return the service result itself as `data`); a throw → { error } via toActionError; never throws,
 //      never redirects;
-//   5. on success only (activateKitAction: also after a partial write, P5 (4)), revalidatePath for EXACTLY the paths listed (each once, all under /admin/kits; never a
+//   5. on success only (activateKitAction: also after any tier refusal or a partial write, P5 (4)), revalidatePath for EXACTLY the paths listed (each once, all under /admin/kits; never a
 //      storefront path — storefront kit pages are dynamic and /api/v1 keeps its 60 s cache, FR-3; never revalidateTag).
 // Form fields → service call (KEY = idempotencyKey, T = expectedUpdatedAt; kits = admin-kits, img = admin-images):
 //   createPoojaTypeAction   name, nameTa, slug, sortOrder, KEY → kits.createPoojaType(db, userId, PoojaTypeInput, KEY)
@@ -41,8 +41,13 @@
 //                           One or more ticked tiers, in this order (not one transaction, spec C9):
 //                             (1) kits.getKitAdmin(db, id) BEFORE any write. null → NOT_FOUND (messages.api.errors.notFound,
 //                                 details { activatedTierIds: [] }). kit.updatedAt not the same instant as T (compare as
-//                                 timestamps to the microsecond, as Postgres does) → CONFLICT, message messages.adminCatalogue.errors.conflict,
-//                                 details EXACTLY { updatedAt: <kit.updatedAt read>, activatedTierIds: [] }; no write.
+//                                 timestamps to the microsecond, as Postgres does):
+//                                 - the kit read is ALREADY ACTIVE → a retry after a lost response (review 2026-12-24):
+//                                   success as a replay, { ok: true, replayed: true, data: { kit: <the kit read>,
+//                                   replayed: true, tiers: [] } }; no write (no setTierActive, no setKitActive, no
+//                                   second read);
+//                                 - otherwise → CONFLICT, message messages.adminCatalogue.errors.conflict,
+//                                   details EXACTLY { updatedAt: <kit.updatedAt read>, activatedTierIds: [] }; no write.
 //                             (2) kits.setTierActive(db, { tierId, active: true, expectedUpdatedAt }) for each pair IN ORDER;
 //                             (3) kits.getKitAdmin(db, id) again AFTER the last tier (activating a tier can set the kit's
 //                                 default tier and so move its token); null → NOT_FOUND with details { activatedTierIds:
@@ -53,10 +58,11 @@
 //                             with details = { ...its own details, tierId: <refused id>, activatedTierIds: [ids done before] } }.
 //                           The kit refused → { error: … details = { ...its own details, activatedTierIds: [all ids] } }
 //                             (no tierId key).
-//                           (4) Revalidation on refusal: when activatedTierIds is NOT empty (a tier refused after others,
-//                             or the kit refused after its tiers) → revalidate /admin/kits, /admin/kits/<id>,
-//                             /admin/kits/price-check, each once, so the retry carries fresh tokens. Nothing written →
-//                             nothing revalidated.
+//                           (4) Revalidation on refusal (review 2026-12-24): ANY tier refusal (even the first tier, with
+//                             nothing activated yet), and the kit refused after its tiers → revalidate /admin/kits,
+//                             /admin/kits/<id>, /admin/kits/price-check, each once, so the page reloads fresh tokens and
+//                             the refused tier drops out of the eligible list. The kit's own token refused in (1), or
+//                             the kit refused with no ticked tier → nothing revalidated.
 //   saveTierAction          kitId, tierId ('' = new tier → null), name, nameTa, slug, description, sortOrder,
 //                           isPopular ('true' → true; absent or any other value → false), pricingMode, fixedPrice,
 //                           discountType, discountValue, lines as repeated fields lineVariantId[], lineRole[],
@@ -854,13 +860,51 @@ describe('P5 activateKitAction: "Also activate n tiers" = token check, tiers in 
     expect([...revalidated()].sort()).toEqual([K, `${K}/${KIT}`, PC].sort());
   });
 
-  it('P5 a stale FIRST tier token (CONFLICT) keeps its own details next to tierId; nothing written → nothing revalidated', async () => {
+  it('P5 a stale FIRST tier token (CONFLICT) keeps its own details next to tierId; kit pages revalidated once although nothing was activated (P5 (4))', async () => {
     asSA();
     kitsSvc.setTierActive.mockRejectedValueOnce(new AppError('CONFLICT', 409, messages.adminCatalogue.errors.conflict, { updatedAt: T3 }));
     const res = await call('activateKitAction', form(ACTIVATE_FIELDS));
     expect(res).toEqual({ error: { code: 'CONFLICT', message: messages.adminCatalogue.errors.conflict, details: { updatedAt: T3, tierId: TIER, activatedTierIds: [] } } });
+    expect(kitsSvc.setTierActive).toHaveBeenCalledTimes(1);
     expect(kitsSvc.setKitActive).not.toHaveBeenCalled();
-    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(revalidated()).toHaveLength(3);
+    expect([...revalidated()].sort()).toEqual([K, `${K}/${KIT}`, PC].sort());
+  });
+
+  it('P5 the FIRST tier refused by a guard (not a conflict) → its error, nothing activated, kit pages still revalidated once (P5 (4))', async () => {
+    asSA();
+    kitsSvc.setTierActive.mockRejectedValueOnce(new AppError('KIT_TIER_NEEDS_ITEM', 409, 'Add at least one included item and a price first.'));
+    const res = await call('activateKitAction', form(ACTIVATE_FIELDS));
+    expect(res).toEqual({
+      error: { code: 'KIT_TIER_NEEDS_ITEM', message: 'Add at least one included item and a price first.', details: { tierId: TIER, activatedTierIds: [] } },
+    });
+    expect(kitsSvc.setTierActive).toHaveBeenCalledTimes(1);
+    expect(kitsSvc.setKitActive).not.toHaveBeenCalled();
+    expect(revalidated()).toHaveLength(3);
+    expect([...revalidated()].sort()).toEqual([K, `${K}/${KIT}`, PC].sort());
+  });
+
+  it('P5 retry after a lost response: stale kit token but the kit is ALREADY active → success as a replay with tiers [], nothing written', async () => {
+    asSA();
+    const live = { kit: { id: KIT, name: 'Ganapathy Homam Kit', isActive: true, defaultTierId: TIER, updatedAt: T_FRESH }, tiers: [] };
+    kitsSvc.getKitAdmin.mockReset();
+    kitsSvc.getKitAdmin.mockResolvedValue(live);
+    const res = await call('activateKitAction', form(ACTIVATE_FIELDS));
+    expect(res).toEqual({ ok: true, replayed: true, data: { kit: live.kit, replayed: true, tiers: [] } });
+    expect(kitsSvc.getKitAdmin).toHaveBeenCalledTimes(1);
+    expect(kitsSvc.setTierActive).not.toHaveBeenCalled();
+    expect(kitsSvc.setKitActive).not.toHaveBeenCalled();
+  });
+
+  it('P5 control: the SAME token on an already active kit is no replay (the tiers are still activated, then the kit)', async () => {
+    asSA();
+    kitsSvc.getKitAdmin.mockReset();
+    kitsSvc.getKitAdmin.mockResolvedValue({ kit: { id: KIT, name: 'Ganapathy Homam Kit', isActive: true, defaultTierId: TIER, updatedAt: T }, tiers: [] });
+    kitsSvc.setKitActive.mockResolvedValueOnce({ kit: { id: KIT, isActive: true }, replayed: false });
+    const res = await call('activateKitAction', form(ACTIVATE_FIELDS));
+    expect(kitsSvc.setTierActive).toHaveBeenCalledTimes(2);
+    expect(kitsSvc.setKitActive).toHaveBeenCalledTimes(1);
+    expect(res).toMatchObject({ ok: true, replayed: false });
   });
 
   it('P5 every tier activated but the kit refused (KIT_NEEDS_ACTIVE_TIER) → error with activatedTierIds, no tierId; kit pages revalidated once', async () => {

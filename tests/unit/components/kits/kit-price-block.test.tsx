@@ -14,6 +14,9 @@
 //      messages.kits.kit.allOutOfStock ("Out of stock right now. Check back soon.") followed by the link
 //      messages.kits.kit.seeOtherKits ("See other pooja kits") → /kits.
 // No "Add to cart", quantity or ordering line (Part B §7.3: the page is complete as information).
+// Price under ₹1 (tier.pricePaise < 100; only an out-of-stock tier whose price has drifted, review 2026-12-24): items 1–3
+// are not rendered (no "₹" amount, no "Inclusive of all taxes", no saving line); items 4–5 are rendered as for any
+// out-of-stock tier ("Out of stock" and the next-step line).
 import { render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -73,6 +76,29 @@ describe('KitPriceBlock', () => {
     expect(text(container)).toContain(K.allOutOfStock);
     expect(text(container)).not.toContain(K.tierOutOfStock);
     expect(screen.getByRole('link', { name: K.seeOtherKits })).toHaveAttribute('href', '/kits');
+  });
+
+  it.each([0, 50, 99])('review 2026-12-24 a tier priced under ₹1 (%i paise, out of stock): "Out of stock" without a price, tax note or saving line', (paise) => {
+    const tier = kitTier({ pricePaise: paise, itemsTotalPaise: 79500, savingPaise: 79500 - paise, stockStatus: 'out_of_stock' });
+    const { container } = render(<KitPriceBlock tier={tier} anotherTierInStock />);
+    expect(text(container)).toContain(K.stock.out_of_stock);
+    expect(text(container)).toContain(K.tierOutOfStock);
+    expect(text(container)).not.toMatch(/₹/);
+    expect(text(container)).not.toContain(K.taxInclusive);
+    expect(text(container)).not.toMatch(/You save/);
+  });
+
+  it('review 2026-12-24 a tier priced under ₹1 when every tier is out of stock: still the "See other pooja kits" link, no price', () => {
+    const { container } = render(<KitPriceBlock tier={kitTier({ pricePaise: 0, savingPaise: 79500, stockStatus: 'out_of_stock' })} anotherTierInStock={false} />);
+    expect(text(container)).toContain(K.allOutOfStock);
+    expect(screen.getByRole('link', { name: K.seeOtherKits })).toHaveAttribute('href', '/kits');
+    expect(text(container)).not.toMatch(/₹|You save/);
+  });
+
+  it('review 2026-12-24 control: exactly ₹1 (100 paise) is a price and is shown with the tax note', () => {
+    const { container } = render(<KitPriceBlock tier={kitTier({ pricePaise: 100, savingPaise: 0, stockStatus: 'out_of_stock' })} anotherTierInStock />);
+    expect(text(container)).toContain('₹1');
+    expect(text(container)).toContain(K.taxInclusive);
   });
 
   it('Part B §7.3 an in-stock tier shows neither out-of-stock line', () => {

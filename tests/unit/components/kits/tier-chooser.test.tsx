@@ -10,6 +10,8 @@
 //   (formatPaise, e.g. "₹716"), "Popular" (messages.kits.popular, text) only on isPopular tiers, and
 //   "Out of stock" (catalogue.stock.out_of_stock, with BanIcon) only on out_of_stock tiers. No "From", no MRP, no
 //   saving, no stock number, no Tamil name.
+// - A tier priced under ₹1 (pricePaise < 100; only an out-of-stock tier whose price has drifted, review 2026-12-24):
+//   its card shows "Out of stock" and no price (no "₹" amount); it stays a selectable radio like any out-of-stock tier.
 // - Choosing a radio calls onSelect(tier.slug) (the parent updates price, stock, contents and the URL in place).
 // - A `<noscript>` inside the form holds the submit button messages.kits.showThisKit ("Show this kit"); with
 //   JavaScript there is no other button in the chooser.
@@ -70,6 +72,17 @@ describe('TierChooser', () => {
     expect(text(card('Standard'))).not.toContain(K.stock.out_of_stock);
     fireEvent.click(radio('Complete'));
     expect(onSelect).toHaveBeenCalledWith('complete');
+  });
+
+  it.each([0, 99])('review 2026-12-24 a tier priced under ₹1 (%i paise, out of stock): its card says "Out of stock" with no price; others keep theirs', (paise) => {
+    const ts = tiers().map((t) => (t.slug === 'complete' ? { ...t, pricePaise: paise, savingPaise: 0, stockStatus: 'out_of_stock' as const } : t));
+    render(<TierChooser tiers={ts} selectedSlug="standard" onSelect={vi.fn()} />);
+    const complete = card('Complete');
+    expect(text(complete)).toContain(K.stock.out_of_stock);
+    expect(text(complete)).not.toMatch(/₹/);
+    expect(radio('Complete')).not.toBeDisabled();
+    expect(text(card('Basic'))).toContain('₹244');
+    expect(text(card('Standard'))).toContain('₹716');
   });
 
   it('Part B §2 each card shows its price; the description when present', () => {

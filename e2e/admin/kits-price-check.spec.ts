@@ -73,7 +73,8 @@ test.describe('AC-13 the store-wide discount limit (@writes @local-only)', () =>
       await expect.poll(limitBp).toBe(1500);
       await expect(rowOf(page, KIT_A.name, A_COMPLETE.name)).toHaveCount(1);
       await expect(rowOf(page, KIT_A.name, A_COMPLETE.name)).toContainText(PRICE_CHECK_STATUS.discount_over_limit('15'));
-      await expect(page.getByRole('alert')).toHaveCount(0);
+      // Scoped to main: Next's route announcer (role="alert", outside main) is always in the page.
+      await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
     } finally {
       await restore();
     }

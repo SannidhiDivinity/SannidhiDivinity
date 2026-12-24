@@ -93,6 +93,7 @@ const sample = (label: string, f: (...a: never[]) => string, ...args: unknown[])
 const FORMATTERS: Sample[] = [
   sample('§8 inactive option', KIT_LIST.inactiveOption, 'Griha Pravesam'),
   sample('§8 showing', KIT_LIST.showing, 1, 25, 31),
+  sample('§8 showing (1 kit)', KIT_LIST.showing, 1, 1, 1),
   sample('§8 tiers (plural)', KIT_LIST.tiers, 3, 2),
   sample('§8 tiers (singular)', KIT_LIST.tiers, 1, 1),
   sample('§8 price range', KIT_LIST.priceRange, '₹999', '₹2,299'),
@@ -120,17 +121,23 @@ const FORMATTERS: Sample[] = [
   sample('§9 deactivate title', KIT.deactivateTitle, 'Ganapathy Homam Kit'),
   sample('§9 deactivate also', KIT.deactivateAlso, 'Ganapathy Homam'),
   sample('§9 tier refused', KIT.tierRefused, 'Standard'),
+  sample('§9 tier changed (CONFLICT during "Also activate")', KIT.tierChanged, 'Standard'),
   sample('§10.1 slug helper', TIER.slugHelper, 'ganapathy-homam-kit', 'standard'),
   sample('§10.1 popular helper', TIER.popularHelper, 'Standard'),
   sample('§10.2 copy option', TIER.copyOption, 'Basic', 10),
+  sample('§10.2 copy option (1 item)', TIER.copyOption, 'Basic', 1),
   sample('§10.2 copied', TIER.copied, 10, 'Basic'),
+  sample('§10.2 copied (1 item)', TIER.copied, 1, 'Basic'),
   sample('§10.5 add another copying', TIER.addAnotherCopying, 'Basic'),
   sample('§10.2 counter', TIER.counter, 12, 2, 14),
+  sample('§10.2 counter (1 extra)', TIER.counter, 12, 1, 13),
   sample('§10.2 sku line', TIER.skuLine, 'SAM-CAMPHOR-10G'),
   sample('§10.2 add item', TIER.addItem, 'Camphor tablets', '50 g', 'SAM-CAMPHOR-50G'),
   sample('§10.2 items found', TIER.itemsFound, 8),
+  sample('§10.2 items found (1)', TIER.itemsFound, 1),
   sample('§10.2 no items match', TIER.noItemsMatch, 'kumkum'),
   sample('§10.2 added', TIER.added, 'Camphor tablets, 50 g', 8),
+  sample('§10.2 added (1 included item)', TIER.added, 'Camphor tablets, 50 g', 1),
   sample('§10.2 each', TIER.each, '₹55', '₹110', 2),
   sample('§10.2 quantity for', TIER.quantityFor, 'SAM-CAMPHOR-10G'),
   sample('§10.2 decrease', TIER.decrease, 'SAM-CAMPHOR-10G'),
@@ -156,7 +163,9 @@ const FORMATTERS: Sample[] = [
   sample('§10.5 too many lines', TIER.tooManyLines, 2),
   sample('§10.5 conflict', TIER.conflictSaved, 'Another admin', '10:42'),
   sample('§11 limit saved', PRICE_CHECK.limitSaved, 3),
+  sample('§11 limit saved (1)', PRICE_CHECK.limitSaved, 1),
   sample('§11 need attention', PRICE_CHECK.needAttention, 3),
+  sample('§11 need attention (1)', PRICE_CHECK.needAttention, 1),
   sample('§11 row title', PRICE_CHECK.rowTitle, 'Ganapathy Homam Kit', 'Complete'),
   sample('§11 figures', PRICE_CHECK.figures, '₹2,499', '₹2,310', '₹2,450'),
   sample('§11 calculated mode', PRICE_CHECK.modeCalc, '25'),
@@ -177,12 +186,18 @@ const FORMATTERS: Sample[] = [
   sample('§13 activate title', TYPES.activateTitle, 'Homam'),
   sample('§13 deactivate title', TYPES.deactivateTitle, 'Homam'),
   sample('§13 deactivate body', TYPES.deactivateBody, 4),
+  sample('§13 deactivate body (1 pooja)', TYPES.deactivateBody, 1),
   sample('§14 product included', USAGE.productIncluded, 2, 'Ganapathy Homam Kit (Standard, Complete)'),
+  sample('§14 product included (1 kit)', USAGE.productIncluded, 1, 'Ganapathy Homam Kit (Standard)'),
   sample('§14 optional extra in', USAGE.extraIn, 1),
+  sample('§14 optional extra in (n)', USAGE.extraIn, 3),
   sample('§14 used in', USAGE.usedIn, 2, 'Ganapathy Homam Kit (Basic), Navagraha Shanti Kit (Standard)'),
+  sample('§14 used in (1 kit)', USAGE.usedIn, 1, 'Ganapathy Homam Kit (Basic)'),
   sample('§14 in n kits', USAGE.inKits, 2),
+  sample('§14 in 1 kit', USAGE.inKits, 1),
   sample('§14 and n more', USAGE.andMore, 3),
   sample('AC-16 bulk preview', USAGE.bulkPreview, 4),
+  sample('AC-16 bulk preview (1 kit)', USAGE.bulkPreview, 1),
 ];
 
 describe('Part B §1 / §2 fixed keys (shared by components and pages)', () => {
@@ -228,6 +243,39 @@ describe('FR-10 every Part B §8–§16 template exists as a formatter (placehol
   it('Part B §16 "Price check · Admin" style titles go through the shared 03a page-title formatter', () => {
     expect(fn('adminCatalogue.pageTitle')('Add kit')).toBe(META_TITLES.kitNew);
     expect(fn('adminCatalogue.pageTitle')('Pooja types')).toBe(META_TITLES.types);
+  });
+});
+
+describe('Part B §0 plurals: no adminKits formatter writes "1 <plural noun>" (review 2026-12-24)', () => {
+  // Every adminKits formatter is called with the count 1 in each position (other positions a word), and with all
+  // positions 1. A count of one is never followed by a plural noun, directly or after one adjective
+  // ("1 kits", "1 active tiers", "1 included items", "1 optional extras"); "1 or more" and "1 of 40" are not counts.
+  const ONE_PLURAL = /(?<![\d.,])1 (?:[a-z]+ )?(?:kits|tiers|poojas|items|extras|lines|variants|products)\b/;
+  const ARGS: unknown[][] = [[1, 1, 1], [1, 'X', 'Y'], ['X', 1, 'Y'], ['X', 'Y', 1], [1, 'X', 1], ['X', 1, 1], [1, 1, 'X']];
+  it('no adminKits formatter output says "1 kits", "1 tiers", "1 poojas", "1 items" …', () => {
+    const fns = leaves(at('adminKits'), 'adminKits').filter(([, v]) => typeof v === 'function') as [string, (...a: unknown[]) => unknown][];
+    expect(fns.length).toBeGreaterThan(20);
+    const bad = fns.flatMap(([path, f]) =>
+      ARGS.map((a) => safeCall(f, a))
+        .filter((o): o is string => typeof o === 'string' && ONE_PLURAL.test(o))
+        .map((o) => `${path}: ${o}`),
+    );
+    expect([...new Set(bad)]).toEqual([]);
+  });
+
+  it('the guard is not vacuous', () => {
+    expect(ONE_PLURAL.test('In 1 kits')).toBe(true);
+    expect(ONE_PLURAL.test('Its 1 poojas stay')).toBe(true);
+    expect(ONE_PLURAL.test('1 active tiers need a price check')).toBe(true);
+    expect(ONE_PLURAL.test('1 or more active tiers with included items')).toBe(false);
+    expect(ONE_PLURAL.test('2 of 40 lines')).toBe(false);
+    expect(ONE_PLURAL.test('In 1 kit')).toBe(false);
+  });
+
+  it('AC-16 the bulk price preview note ends with a full stop', () => {
+    const outs = formattersIn('adminKits').map((f) => safeCall(f, [4])).filter((o): o is string => typeof o === 'string' && o.startsWith('These prices are used in'));
+    expect(outs).toEqual([USAGE.bulkPreview(4)]);
+    expect(USAGE.bulkPreview(4).endsWith('.')).toBe(true);
   });
 });
 

@@ -91,7 +91,8 @@ export const KIT_LIST = {
   active: 'Active',
   inactive: 'Inactive',
   search: 'Search',
-  showing: (from: number, to: number, total: number) => `Showing ${from}–${to} of ${total} kits`,
+  /** singular "of 1 kit" (review 2026-12-24) */
+  showing: (from: number, to: number, total: number) => `Showing ${from}–${to} of ${total} ${total === 1 ? 'kit' : 'kits'}`,
   /** "3 tiers (2 active)"; singular [tester] */
   tiers: (total: number, active: number) => `${total} ${total === 1 ? 'tier' : 'tiers'} (${active} active)`,
   /** "₹999 – ₹2,299"; equal ends show one price [tester] */
@@ -184,6 +185,9 @@ export const KIT = {
   deactivateAlso: (pooja: string) => `It is also removed from the home page and the ${pooja} page.`,
   /** [tester] plan step 17: a tier refused during "Also activate", so the kit was not activated */
   tierRefused: (tier: string) => `${tier} couldn't be activated, so the kit was not activated.`,
+  /** [tester] review 2026-12-24: a tier's token was stale (CONFLICT) during "Also activate"; the page reloads */
+  tierChanged: (tier: string) =>
+    `${tier} was changed after you opened this page, so the kit was not activated. We've loaded the latest version. Check it, then try again.`,
   confirmActivate: 'Activate',
   confirmDeactivate: 'Deactivate',
   // states
@@ -205,12 +209,13 @@ export const TIER = {
   contents: 'Contents',
   startWith: 'Start with the contents of',
   nothing: 'Nothing (empty tier)',
-  copyOption: (tier: string, n: number) => `${tier} (${n} items)`,
+  copyOption: (tier: string, n: number) => `${tier} (${n} ${n === 1 ? 'item' : 'items'})`,
   copyHelper: 'Copies the items and quantities, not the price.',
   copy: 'Copy',
-  copied: (n: number, tier: string) => `Copied ${n} items from ${tier}.`,
+  copied: (n: number, tier: string) => `Copied ${n} ${n === 1 ? 'item' : 'items'} from ${tier}.`,
   addAnotherCopying: (tier: string) => `Add another tier copying ${tier}`,
-  counter: (included: number, extras: number, total: number) => `${included} included · ${extras} optional extras · ${total} of 40 lines`,
+  counter: (included: number, extras: number, total: number) =>
+    `${included} included · ${extras} ${extras === 1 ? 'optional extra' : 'optional extras'} · ${total} of 40 lines`,
   atLimit: 'This tier has 40 lines, the most allowed. Remove one to add another.',
   findItems: 'Find items to add',
   findAnItem: 'Find an item',
@@ -219,9 +224,9 @@ export const TIER = {
   add: 'Add',
   addItem: (product: string, label: string, sku: string) => `Add ${product}, ${label} (${sku})`,
   inThisTier: 'In this tier',
-  itemsFound: (n: number) => `${n} items found`,
+  itemsFound: (n: number) => `${n} ${n === 1 ? 'item' : 'items'} found`,
   noItemsMatch: (q: string) => `No items match '${q}'. Check the spelling or try the SKU.`,
-  added: (item: string, n: number) => `Added ${item}. ${n} included items.`,
+  added: (item: string, n: number) => `Added ${item}. ${n} included ${n === 1 ? 'item' : 'items'}.`,
   includedHeading: 'Included in the kit price',
   optionalHeading: 'Optional extras, not in the price',
   each: (price: string, total: string, qty: number) => `${price} each · ${total} for ${qty}`,
@@ -306,14 +311,14 @@ export const PRICE_CHECK = {
   discountWarning: 'Discount warning',
   limitLabel: "Warn when a kit's discount is more than (%)",
   saveLimit: 'Save limit',
-  limitSaved: (n: number) => `Limit saved. ${n} tiers need attention.`,
+  limitSaved: (n: number) => `Limit saved. ${n === 1 ? '1 tier needs' : `${n} tiers need`} attention.`,
   show: 'Show',
   allProblems: 'All problems',
   showAboveMrp: 'Above MRP total',
   showAboveItems: 'Costs more than the items',
   showOverLimit: 'Discount over the limit',
   apply: 'Apply',
-  needAttention: (n: number) => `${n} tiers need attention`,
+  needAttention: (n: number) => (n === 1 ? '1 tier needs attention' : `${n} tiers need attention`),
   rowTitle: (kit: string, tier: string) => `${kit} · ${tier}`,
   figures: (price: string, items: string, mrp: string) => `Kit price ${price} · Items total ${items} · MRP total ${mrp}`,
   modeFixed: 'Fixed price',
@@ -377,7 +382,8 @@ export const TYPES = {
   activateTitle: (name: string) => `Activate ${name}?`,
   deactivateTitle: (name: string) => `Deactivate ${name}?`,
   save: 'Save',
-  deactivateBody: (n: number) => `Its chip disappears from the Poojas page. Its ${n} poojas stay on the shop under All.`,
+  deactivateBody: (n: number) =>
+    `Its chip disappears from the Poojas page. Its ${n === 1 ? '1 pooja stays' : `${n} poojas stay`} on the shop under All.`,
   empty: 'No pooja types yet. Add one to start grouping poojas.',
   caption: 'Pooja types',
 } as const;
@@ -385,12 +391,14 @@ export const TYPES = {
 /** Part B §14 / Part A AC-16 "used in kits" (03a and 03b screens; adminKits or adminCatalogue). */
 export const USAGE = {
   productIncluded: (n: number, list: string) =>
-    `This product is included in ${n} active kits: ${list}. Those tiers will show 'Out of stock' until it's active again.`,
-  extraIn: (k: number) => `It is an optional extra in ${k} kits and will stop showing there.`,
+    `This product is included in ${n} active ${n === 1 ? 'kit' : 'kits'}: ${list}. Those tiers will show 'Out of stock' until it's active again.`,
+  extraIn: (k: number) => `It is an optional extra in ${k} ${k === 1 ? 'kit' : 'kits'} and will stop showing there.`,
   usedIn: (n: number, list: string) =>
-    `Used in ${n} kits: ${list}. Changing the price changes calculated kit prices and can move fixed-price kits into the price check.`,
-  inKits: (n: number) => `In ${n} kits`,
+    `Used in ${n} ${n === 1 ? 'kit' : 'kits'}: ${list}. Changing the price changes calculated kit prices and can move fixed-price kits into the price check.`,
+  inKits: (n: number) => `In ${n} ${n === 1 ? 'kit' : 'kits'}`,
   andMore: (n: number) => `and ${n} more`,
-  bulkPreview: (n: number) => `These prices are used in ${n} kits; calculated kits will follow; fixed kits may need a price check`,
+  /** ends with a full stop (review 2026-12-24) */
+  bulkPreview: (n: number) =>
+    `These prices are used in ${n} ${n === 1 ? 'kit' : 'kits'}; calculated kits will follow; fixed kits may need a price check.`,
   failed: "We couldn't check which kits use this.",
 } as const;

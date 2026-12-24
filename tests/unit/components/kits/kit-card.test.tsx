@@ -12,6 +12,8 @@
 // - PriceTag (02 component) with pricePaise as both price and MRP, so there is no struck MRP, no "MRP" and no "% off";
 //   "From " prefix (catalogue.price.from) exactly when kit.priceVaries. No saving line.
 // - tierCount is not shown; the only digits on the card are the price.
+// - Price under ₹1 (pricePaise < 100; only an out-of-stock tier whose price has drifted, review 2026-12-24): no PriceTag,
+//   no "From", no "₹" amount and no saving line; the card still says "Out of stock" (StockBadge).
 import { render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -87,6 +89,21 @@ describe('KitCard', () => {
   ] as const)('AC-23 %s shows the stock text "%s"', (status, label) => {
     render(<KitCard kit={kitCard({ stockStatus: status })} />);
     expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+  });
+
+  it.each([0, 1, 50, 99])('review 2026-12-24 a price under ₹1 (%i paise, out of stock): "Out of stock", no price, no "From", no saving line', (paise) => {
+    const { container } = render(<KitCard kit={kitCard({ pricePaise: paise, priceVaries: true, stockStatus: 'out_of_stock' })} />);
+    expect(text(container)).toContain(K.stock.out_of_stock);
+    expect(text(container)).not.toMatch(/₹/);
+    expect(text(container)).not.toMatch(/From|You save/);
+    expect(text(container)).toContain('Ganapathy Homam Kit');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('review 2026-12-24 control: exactly ₹1 (100 paise) is a price and is shown', () => {
+    const { container } = render(<KitCard kit={kitCard({ pricePaise: 100, priceVaries: false, stockStatus: 'out_of_stock' })} />);
+    expect(text(container)).toContain('₹1');
+    expect(text(container)).toContain(K.stock.out_of_stock);
   });
 
   it('Part B §2 "For {pooja}" as plain text in the link when the kit has a visible pooja', () => {

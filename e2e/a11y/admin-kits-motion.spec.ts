@@ -11,8 +11,9 @@
 //   * with prefers-reduced-motion: reduce, every transition / animation in <main> (and in an open dialog) computes to
 //     ≤ 0.01 s;
 //   * the kits list search in flight → a region with aria-busy="true" containing the text "Loading…" (03a BusyRegion);
-//   * the live price check in flight → the panel's result line (role="status" in the region "Price check") reads
-//     "Checking…", without motion, and no text in the panel is faded with opacity < 1 (P8);
+//   * the live price check in flight → the region "Price check" shows the static text "Checking…" outside its result
+//     line (role="status", which announces only settled results, A11Y-12), without motion, and no text in the panel
+//     is faded with opacity < 1 (P8);
 //   * forced colors: PriceCheckStatus shows its text with an icon; "Popular", "Shown first", "Active" and "Inactive"
 //     are text; each checklist item shows its text with an icon (03a §7 rule: icon + text).
 // Not red first (plan step 27b): the screens exist when this runs; the negative control is logged in the handoff.
@@ -31,9 +32,12 @@ const LOADING = 'Loading…';
 
 test.use({ storageState: storageStatePath('store_admin') });
 
-/** The smallest element around `text` inside `scope` that also holds an <svg> (the status with its icon). */
+/**
+ * The smallest element around `text` inside `scope` that also holds an <svg> (the status with its icon). The name test
+ * is `local-name()`: <svg> is in the SVG namespace, so a plain `.//svg` step never matches it in an HTML document.
+ */
 const withIcon = (scope: Locator, text: string | RegExp) =>
-  scope.getByText(text, { exact: typeof text === 'string' }).first().locator('xpath=ancestor-or-self::*[.//svg][1]');
+  scope.getByText(text, { exact: typeof text === 'string' }).first().locator('xpath=ancestor-or-self::*[.//*[local-name()="svg"]][1]');
 
 test.describe('A11Y-21 reduced motion (hosted-safe)', () => {
   test.use({ reducedMotion: 'reduce' });
@@ -147,10 +151,15 @@ test.describe('A11Y-21 live price check in flight (@writes)', () => {
       await route.continue();
     });
     await page.getByRole('button', { name: TIER.increase(cam.sku), exact: true }).click();
-    await expect(result).toHaveText(TIER.checking);
+    // Part B §10.4 "Updating: … 'Checking…'": the static text sits in the panel, outside the result line, so the line
+    // (role="status") announces only the settled result once (A11Y-12, admin-kits-focus.spec.ts "settles once").
+    const checking = region.getByText(TIER.checking, { exact: true });
+    await expect(checking).toBeVisible();
+    await expect(result).not.toHaveText(TIER.checking);
     expect(await maxMotionSeconds(region)).toBeLessThanOrEqual(0.01);
     expect(await fadedText(region), 'no text in the price check panel is faded while checking').toEqual([]);
     release();
+    await expect(checking).toHaveCount(0);
     await expect(result).not.toHaveText(TIER.checking);
     expect(heldOnce, 'the preview request was held').toBe(true);
     expect(await fadedText(region)).toEqual([]);

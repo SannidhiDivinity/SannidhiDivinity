@@ -196,6 +196,8 @@ test.describe('AC-5 replays (@writes)', () => {
 
     await create.click();
     await expect(page.getByText(TIER.tierCreated('Lost'), { exact: true })).toBeVisible();
+    // the toast can show before the client navigation to the new tier's page ends: wait for the URL, then read it
+    await expect(page).toHaveURL(new RegExp(`/admin/kits/${k.id}/tiers/${saved[0].id}$`));
     expect(tierIdFromUrl(page, k.id)).toBe(saved[0].id);
     expect(await tiersNamed(k.id, 'Lost')).toHaveLength(1);
     expect(await actions(saved[0].id)).toEqual(['kit_tier.created']);

@@ -35,9 +35,14 @@
 //         updatedAt as read by the page). Unticked → no tier fields at all.
 //       - success → dialog closes, router.refresh(), toast "{kit} is active. It will show on the shop within a
 //         minute.", focus on the "Shop status" heading.
-//       - { error } with details.tierId → a role="alert" box holding "{tier name} couldn't be activated, so the kit was
-//         not activated." and the error's message; focus inside that box; no refresh. Without details.tierId → the
-//         same box with the error's message only.
+//       - { error } with details.tierId (review 2026-12-24): router.refresh() in every case, so a tier that was refused
+//         drops out of the eligible list and the next try carries fresh tokens; focus inside a role="alert" box that
+//         holds, by code:
+//           CONFLICT  exactly "{tier name} was changed after you opened this page, so the kit was not activated.
+//                     We've loaded the latest version. Check it, then try again." (adminKits copy, KIT.tierChanged)
+//                     and nothing else (not the server message, not the "couldn't be activated" line);
+//           any other "{tier name} couldn't be activated, so the kit was not activated." and the error's message.
+//         Without details.tierId → the same box with the error's message only.
 //   * Active kit → button "Deactivate kit" → ConfirmDialog "Deactivate {kit}?" with "It disappears from the shop within
 //     a minute. Nothing is deleted, and you can activate it again." plus, when pooja !== null && pooja.isActive,
 //     "It is also removed from the home page and the {pooja} page."; confirm "Deactivate" → ONE
@@ -372,9 +377,26 @@ describe('AC-10 / P5 activation: one blocker, warnings in the dialog, "Also acti
     await waitFor(() => expect(heading()).toHaveFocus());
   });
 
-  it('P5 a refused tier → alert names the tier and says the kit was not activated; focus inside; no refresh', async () => {
+  it('P5 a tier CONFLICT → alert reads exactly "{tier} was changed after you opened this page, …"; focus inside; page refreshed', async () => {
     kitsActionMocks.activateKitAction.mockResolvedValue({
-      error: { code: 'CONFLICT', message: 'Someone else changed this tier.', details: { tierId: T2, activatedTierIds: [] } },
+      error: { code: 'CONFLICT', message: 'Someone else changed this tier.', details: { updatedAt: '2026-12-23T11:00:00+00:00', tierId: T2, activatedTierIds: [] } },
+    });
+    mount({ tiers: [tier(T1, 'Basic'), tier(T2, 'Standard', { isActive: false })] });
+    fireEvent.click(screen.getByRole('button', { name: KIT.activateKit }));
+    await act(async () => {
+      fireEvent.click(within(openDialog()!).getByRole('button', { name: KIT.confirmActivate }));
+    });
+    const alert = await screen.findByRole('alert');
+    expect((alert.textContent ?? '').replace(/\s+/g, ' ').trim()).toBe(KIT.tierChanged('Standard'));
+    expect(alert.textContent).not.toContain('Someone else changed this tier.');
+    expect(alert.textContent).not.toContain("couldn't be activated");
+    await waitFor(() => expect(alert.contains(document.activeElement)).toBe(true));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('P5 any other tier refusal → "{tier} couldn\'t be activated, …" plus the server message; page refreshed so the tier leaves the eligible list', async () => {
+    kitsActionMocks.activateKitAction.mockResolvedValue({
+      error: { code: 'KIT_TIER_NEEDS_ITEM', message: 'Add at least one included item and a price first.', details: { tierId: T2, activatedTierIds: [] } },
     });
     mount({ tiers: [tier(T1, 'Basic'), tier(T2, 'Standard', { isActive: false })] });
     fireEvent.click(screen.getByRole('button', { name: KIT.activateKit }));
@@ -383,9 +405,10 @@ describe('AC-10 / P5 activation: one blocker, warnings in the dialog, "Also acti
     });
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(KIT.tierRefused('Standard'));
-    expect(alert).toHaveTextContent('Someone else changed this tier.');
+    expect(alert).toHaveTextContent('Add at least one included item and a price first.');
+    expect(alert.textContent).not.toContain('was changed after you opened this page');
     await waitFor(() => expect(alert.contains(document.activeElement)).toBe(true));
-    expect(router.refresh).not.toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('AC-10 (c) the kit refused (no tierId) → alert with the server message only', async () => {

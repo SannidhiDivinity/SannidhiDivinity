@@ -63,7 +63,9 @@ test.describe('A11Y-4 tier chooser', () => {
 test.describe('A11Y-5 out-of-stock tier', () => {
   test('A11Y-5 Complete says "Out of stock" on its card, stays selectable, and shows the "another kit" line', async ({ page }) => {
     await page.goto(`/kits/${KIT_A.slug}`);
-    const completeCard = page.locator('label').filter({ has: radio(page, 'Complete') });
+    // `has` is resolved inside each label, so the inner locator must not start from the page-scoped group.
+    const completeCard = group(page).locator('label').filter({ has: page.getByRole('radio', { name: /^Complete/ }) });
+    await expect(completeCard).toHaveCount(1);
     await expect(completeCard).toContainText(K.stock.out_of_stock);
     await expect(radio(page, 'Complete')).toBeEnabled();
     await radio(page, 'Complete').check();
