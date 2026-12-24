@@ -12,7 +12,7 @@ import { formatPaise } from '@/lib/catalogue/money';
 import { messages } from '@/lib/i18n/messages/en';
 import { cn } from '@/lib/cn';
 import type { TierQuote } from '@/server/services/admin-kits';
-import { percentText } from './format';
+import { percentText, percentTextUp } from './format';
 import type { PricingDraft } from './pricing-fields';
 import type { RecipeLine } from './recipe-editor';
 import { lineFields, pricingComplete, pricingFields, validQuantity } from './tier-draft';
@@ -143,7 +143,7 @@ export function PriceCheckPanel({ tierId, pricing, lines, limitBp, initialQuote,
         result = t.resultAboveMrp(formatPaise(price - (quote.mrpTotalPaise ?? 0)));
         break;
       case 'discount_over_limit':
-        result = t.resultOverLimit(percentText(Math.max(0, quote.discountBp ?? 0)), limit);
+        result = t.resultOverLimit(percentTextUp(Math.max(0, quote.discountBp ?? 0)), limit);
         break;
     }
   }

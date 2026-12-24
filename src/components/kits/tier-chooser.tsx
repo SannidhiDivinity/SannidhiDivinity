@@ -6,6 +6,7 @@ import { formatPaise } from '@/lib/catalogue/money';
 import { messages } from '@/lib/i18n/messages/en';
 import type { KitTierDto } from '@/lib/validation/kits';
 import { cn } from '@/lib/cn';
+import { isShownKitPrice } from './kit-price';
 
 type TierChooserProps = { tiers: KitTierDto[]; selectedSlug: string; onSelect(slug: string): void };
 
@@ -45,7 +46,7 @@ export function TierChooser({ tiers, selectedSlug, onSelect }: TierChooserProps)
                   {t.isPopular ? <Badge>{messages.kits.popular}</Badge> : null}
                 </span>
                 {t.description ? <span className="text-small text-ink-600">{t.description}</span> : null}
-                <span className="font-semibold text-ink-900">{formatPaise(t.pricePaise)}</span>
+                {isShownKitPrice(t.pricePaise) ? <span className="font-semibold text-ink-900">{formatPaise(t.pricePaise)}</span> : null}
                 {oos ? (
                   <span className="inline-flex items-center gap-1 text-small font-semibold text-ink-600">
                     <BanIcon width={16} height={16} aria-hidden="true" className="shrink-0" />

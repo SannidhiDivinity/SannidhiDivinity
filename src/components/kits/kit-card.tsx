@@ -6,6 +6,7 @@ import { LotusIcon } from '@/components/ui/icons';
 import { messages } from '@/lib/i18n/messages/en';
 import type { KitCardDto } from '@/lib/validation/kits';
 import { cn } from '@/lib/cn';
+import { isShownKitPrice } from './kit-price';
 
 type KitCardProps = {
   kit: KitCardDto;
@@ -16,7 +17,8 @@ type KitCardProps = {
 /**
  * Kit card (04a spec Part B §2, ProductCard twin): one link to the kit page, decorative image (alt=""), name, the
  * pooja it is for, the best tier's stock text and the shown price ("From" only when a dearer tier exists). No MRP,
- * saving or tier count, and nothing interactive inside the link. Every figure is the server's.
+ * saving or tier count, and nothing interactive inside the link. Every figure is the server's. A price under ₹1 is
+ * never shown (the card then shows only its stock text).
  */
 export function KitCard({ kit, priority = false }: KitCardProps) {
   const oos = kit.stockStatus === 'out_of_stock';
@@ -48,9 +50,11 @@ export function KitCard({ kit, priority = false }: KitCardProps) {
           <span className="line-clamp-2 font-semibold text-ink-900 group-hover:text-maroon-700">{kit.name}</span>
           {kit.pooja ? <span className="line-clamp-2 text-small text-ink-600">{messages.kits.forPooja(kit.pooja.name)}</span> : null}
           <StockBadge status={kit.stockStatus} className="self-start" />
-          <span className="mt-auto pt-1">
-            <PriceTag pricePaise={kit.pricePaise} mrpPaise={kit.pricePaise} from={kit.priceVaries} />
-          </span>
+          {isShownKitPrice(kit.pricePaise) ? (
+            <span className="mt-auto pt-1">
+              <PriceTag pricePaise={kit.pricePaise} mrpPaise={kit.pricePaise} from={kit.priceVaries} />
+            </span>
+          ) : null}
         </span>
       </Link>
     </article>

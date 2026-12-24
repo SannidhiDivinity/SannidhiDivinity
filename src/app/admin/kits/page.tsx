@@ -51,9 +51,13 @@ function KitRow({ row }: { row: AdminKitRow }) {
         )}
       </td>
       <td className={cn(cell, '[overflow-wrap:anywhere]')}>
-        <Link href={`/admin/kits/${row.id}`} className="inline-flex min-h-11 items-center font-semibold text-maroon-700 underline underline-offset-2">
-          {row.name}
-        </Link>
+        {/* A11Y-2: below 1024 px each card is headed by an h3 naming the kit; in the desktop table the same h3 is the
+            kit cell, so the outline stays one h3 per row under the list's h2. */}
+        <h3 className="font-sans text-body font-semibold max-lg:font-serif max-lg:text-h3">
+          <Link href={`/admin/kits/${row.id}`} className="inline-flex min-h-11 items-center font-semibold text-maroon-700 underline underline-offset-2">
+            {row.name}
+          </Link>
+        </h3>
         {row.nameTa ? (
           <span lang="ta" className="block text-small text-ink-600">
             {row.nameTa}
@@ -159,6 +163,7 @@ export default async function AdminKitsPage(props?: unknown) {
           <p role="status" className="text-ink-600">
             {l.showing(from, Math.max(from, to), list.total)}
           </p>
+          <h2 className="sr-only">{l.caption}</h2>
           <table className="w-full border-collapse text-left max-lg:contents">
             <caption className="sr-only">{l.caption}</caption>
             <thead className="max-lg:sr-only">

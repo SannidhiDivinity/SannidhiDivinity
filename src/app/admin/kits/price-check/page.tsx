@@ -152,7 +152,7 @@ export default async function PriceCheckPage(props?: unknown) {
           <p role="status" className="font-semibold text-ink-900">
             {pc.needAttention(rows.total)}
           </p>
-          <table className="w-full border-collapse text-left max-lg:block">
+          <table className="w-full border-collapse text-left max-lg:contents">
             <caption className="sr-only">{pc.caption}</caption>
             <thead className="max-lg:sr-only">
               <tr className="border-b border-line-strong">

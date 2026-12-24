@@ -125,6 +125,7 @@ export default async function PoojasPage(props?: unknown) {
           <p role="status" className="text-ink-600">
             {pl.showing(1, rows.length, rows.length)}
           </p>
+          <h2 className="sr-only">{pl.caption}</h2>
           <table className="w-full border-collapse text-left max-lg:contents">
             <caption className="sr-only">{pl.caption}</caption>
             <thead className="max-lg:sr-only">
@@ -152,9 +153,12 @@ export default async function PoojasPage(props?: unknown) {
                     )}
                   </td>
                   <td className={cn(cell, '[overflow-wrap:anywhere]')}>
-                    <Link href={`/admin/kits/poojas/${p.id}`} className="inline-flex min-h-11 items-center font-semibold text-maroon-700 underline underline-offset-2">
-                      {p.name}
-                    </Link>
+                    {/* A11Y-2: the pooja name is the card's h3 below 1024 px and the name cell in the table. */}
+                    <h3 className="font-sans text-body font-semibold max-lg:font-serif max-lg:text-h3">
+                      <Link href={`/admin/kits/poojas/${p.id}`} className="inline-flex min-h-11 items-center font-semibold text-maroon-700 underline underline-offset-2">
+                        {p.name}
+                      </Link>
+                    </h3>
                     {p.nameTa ? (
                       <span lang="ta" className="block text-small text-ink-600">
                         {p.nameTa}

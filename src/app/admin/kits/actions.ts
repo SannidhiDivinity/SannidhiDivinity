@@ -315,7 +315,8 @@ function sameInstant(a: string, b: string): boolean {
  * refuse CONFLICT before any write if its token is not the submitted one; (2) each ticked tier with its own token, in
  * display order; (3) re-read the kit's token and activate the kit with it. Not one transaction (spec C9): the first
  * refusal stops the sequence, the kit is not activated and the error names the refused tier and the tiers already
- * activated; (4) when some tiers were already activated, the kit pages are revalidated so a retry carries fresh tokens.
+ * activated; (4) after any tier refusal or a kit refusal after its tiers, the kit pages are revalidated so a retry
+ * carries fresh tokens. A stale kit token on a kit that is already active is a retry after a lost response: a replay.
  */
 export async function activateKitAction(_prev: unknown, formData: FormData): Promise<ActionResult<ActivateKitResult>> {
   return runAction(
@@ -334,13 +335,17 @@ export async function activateKitAction(_prev: unknown, formData: FormData): Pro
       const before = await kits.getKitAdmin(db, id);
       if (!before) throw new AppError('NOT_FOUND', 404, messages.api.errors.notFound, { activatedTierIds: [] });
       if (!sameInstant(before.kit.updatedAt, expectedUpdatedAt)) {
+        // A retry after a lost response: the first attempt already activated the kit (review 2026-12-24).
+        if (before.kit.isActive) return { kit: before.kit, replayed: true, tiers: [] };
         throw new AppError('CONFLICT', 409, messages.adminCatalogue.errors.conflict, { updatedAt: before.kit.updatedAt, activatedTierIds: [] });
       }
 
       const done: Awaited<ReturnType<typeof kits.setTierActive>>[] = [];
       const activatedTierIds: string[] = [];
+      // P5 (4): any tier refusal, or the kit refused after its tiers, reloads the kit pages so the retry carries fresh
+      // tokens and a refused tier drops out of the eligible list.
       const stale = () => {
-        if (activatedTierIds.length > 0) for (const p of [KITS, kitPath(id), PRICE_CHECK]) revalidatePath(p);
+        for (const p of [KITS, kitPath(id), PRICE_CHECK]) revalidatePath(p);
       };
       for (const t of tiers) {
         try {

@@ -11,6 +11,14 @@ export function percentText(bp: number): string {
   return tenth === 0 ? String(whole) : `${whole}.${tenth}`;
 }
 
+/**
+ * Basis points as percent text rounded UP to one decimal, for "more than the limit" messages, so an over-limit
+ * discount never reads as equal to or below the limit: 1508 → "15.1", 1697 → "17", 1510 → "15.1". Non-negative bp.
+ */
+export function percentTextUp(bp: number): string {
+  return percentText(Math.ceil(bp / 10) * 10);
+}
+
 /** "₹999 – ₹2,299", or one price when both ends are equal; null when nothing is priced. */
 export function priceRangeText(min: number | null, max: number | null): string | null {
   if (min === null || max === null) return null;

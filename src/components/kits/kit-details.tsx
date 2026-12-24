@@ -7,6 +7,7 @@ import { formatPaise } from '@/lib/catalogue/money';
 import { messages } from '@/lib/i18n/messages/en';
 import type { KitDetailDto } from '@/lib/validation/kits';
 import { KitContents } from './kit-contents';
+import { isShownKitPrice } from './kit-price';
 import { KitPriceBlock } from './kit-price-block';
 import { TierChooser } from './tier-chooser';
 
@@ -28,7 +29,13 @@ export function KitDetails({ kit }: { kit: KitDetailDto }) {
     const t = tiers.find((x) => x.slug === slug);
     if (!t) return;
     setSelectedSlug(slug);
-    setAnnouncement(messages.kits.kit.tierSelected(t.name, formatPaise(t.pricePaise), messages.catalogue.stock[t.stockStatus]));
+    const stock = messages.catalogue.stock[t.stockStatus];
+    // A price under ₹1 is never announced (review 2026-12-24): such a tier is out of stock and reads as that only.
+    setAnnouncement(
+      isShownKitPrice(t.pricePaise)
+        ? messages.kits.kit.tierSelected(t.name, formatPaise(t.pricePaise), stock)
+        : messages.kits.kit.tierSelectedNoPrice(t.name, messages.catalogue.stock.out_of_stock),
+    );
     const path = pathname ?? window.location.pathname;
     window.history.replaceState(window.history.state, '', `${path}?${new URLSearchParams({ tier: slug }).toString()}`);
   }

@@ -184,6 +184,7 @@ export function PoojaTypeList({ types }: { types: PoojaTypeRow[] }) {
           {error}
         </p>
       ) : null}
+      <h2 className="sr-only">{t.caption}</h2>
       <table className="w-full border-collapse text-left max-lg:contents">
         <caption className="sr-only">{t.caption}</caption>
         <thead className="max-lg:sr-only">
@@ -226,7 +227,8 @@ export function PoojaTypeList({ types }: { types: PoojaTypeRow[] }) {
                 className="border-b border-line-soft max-lg:flex max-lg:flex-col max-lg:gap-2 max-lg:rounded-card max-lg:border-0 max-lg:bg-ivory-100 max-lg:p-4"
               >
                 <td className={cn(cell, '[overflow-wrap:anywhere]')}>
-                  <span className="block font-semibold text-ink-900">{row.name}</span>
+                  {/* A11Y-2: the type name is the card's h3 below 1024 px and the name cell in the table. */}
+                  <h3 className="block font-sans text-body font-semibold max-lg:font-serif max-lg:text-h3 text-ink-900">{row.name}</h3>
                   {row.nameTa ? (
                     <span lang="ta" className="block text-small text-ink-600">
                       {row.nameTa}

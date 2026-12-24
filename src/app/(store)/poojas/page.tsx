@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Breadcrumbs } from '@/components/catalogue/breadcrumbs';
 import { Pagination } from '@/components/catalogue/pagination';
 import { PoojaCard } from '@/components/kits/pooja-card';
+import { PoojaListNav, PoojaListResults } from '@/components/kits/pooja-list-busy';
 import { TypeFilter } from '@/components/kits/type-filter';
 import { Footer } from '@/components/layout/footer';
 import { SiteHeader } from '@/components/layout/site-header';
@@ -48,33 +49,35 @@ export default async function PoojasPage({ searchParams }: Props) {
             {meta.total > 0 ? <p className="text-ink-600">{k.poojaCount(meta.total)}</p> : null}
           </div>{' '}
           {anyPooja ? (
-            <>
+            <PoojaListNav>
               <p className="max-w-prose text-ink-900">{k.poojaList.intro}</p>
               <TypeFilter types={types} current={type?.slug} />
-              {items.length > 0 ? (
-                <>
-                  <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-                    {items.map((p) => (
-                      <li key={p.slug}>
-                        <PoojaCard pooja={p} />
-                      </li>
-                    ))}
-                  </ul>
-                  <Pagination state={{ page: meta.page }} totalPages={meta.totalPages} pageHref={(n) => href(type?.slug, n)} />
-                </>
-              ) : (
-                <EmptyState
-                  className="py-10"
-                  icon={<DeepamIcon width={32} height={32} />}
-                  title={k.poojaList.noTypeResultsTitle}
-                  action={
-                    <Link href="/poojas" className={cn(buttonBase, buttonVariants.secondary)}>
-                      {k.poojaList.showAllPoojas}
-                    </Link>
-                  }
-                />
-              )}
-            </>
+              <PoojaListResults>
+                {items.length > 0 ? (
+                  <>
+                    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+                      {items.map((p) => (
+                        <li key={p.slug}>
+                          <PoojaCard pooja={p} />
+                        </li>
+                      ))}
+                    </ul>
+                    <Pagination state={{ page: meta.page }} totalPages={meta.totalPages} pageHref={(n) => href(type?.slug, n)} />
+                  </>
+                ) : (
+                  <EmptyState
+                    className="py-10"
+                    icon={<DeepamIcon width={32} height={32} />}
+                    title={k.poojaList.noTypeResultsTitle}
+                    action={
+                      <Link href="/poojas" className={cn(buttonBase, buttonVariants.secondary)}>
+                        {k.poojaList.showAllPoojas}
+                      </Link>
+                    }
+                  />
+                )}
+              </PoojaListResults>
+            </PoojaListNav>
           ) : (
             <EmptyState
               className="py-10"

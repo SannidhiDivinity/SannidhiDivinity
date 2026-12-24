@@ -43,7 +43,7 @@ function eligibleTiers(tiers: AdminTier[]): AdminTier[] {
   return tiers.filter((t) => !t.isActive && t.includedCount > 0 && t.pricePaise !== null && t.pricePaise >= 100 && t.priceCheck !== 'above_mrp_total');
 }
 
-type Failure = { tierName: string | null; message: string };
+type Failure = { lines: string[] };
 
 export function KitActivationPanel({ kit, tiers, pooja }: KitActivationPanelProps) {
   const [dialog, setDialog] = useState<'activate' | 'deactivate' | null>(null);
@@ -101,9 +101,12 @@ export function KitActivationPanel({ kit, tiers, pooja }: KitActivationPanelProp
     const details = (error.details ?? {}) as { tierId?: unknown };
     const tier = typeof details.tierId === 'string' ? tiers.find((t) => t.id === details.tierId) : undefined;
     const message = error.code === 'FORBIDDEN' ? k.forbidden : error.code === 'CONFLICT' && !tier ? c.conflict.reload : error.message;
-    setFailure({ tierName: tier ? tier.name : null, message });
+    // A refused tier (review 2026-12-24): a stale tier token reads as "changed"; any other refusal names the tier and
+    // carries the server message. Either way the page reloads so the next try has fresh tokens.
+    const lines = !tier ? [message] : error.code === 'CONFLICT' ? [k.tierChanged(tier.name)] : [k.tierRefused(tier.name), message];
+    setFailure({ lines });
     setFocusTick((f) => ({ target: 'failure', n: f.n + 1 }));
-    if (error.code === 'CONFLICT' && !tier) refresh();
+    if (typeof details.tierId === 'string' || error.code === 'CONFLICT') refresh();
   }
 
   function confirm(active: boolean) {
@@ -194,8 +197,9 @@ export function KitActivationPanel({ kit, tiers, pooja }: KitActivationPanelProp
         <div role="alert" className="flex items-start gap-2 rounded-control border-2 border-error bg-error-bg p-3 font-medium text-ink-900">
           <AlertIcon width={20} height={20} className="mt-0.5 shrink-0 text-error" />
           <p ref={failureText} tabIndex={-1} className="flex flex-col gap-1 focus:outline-none">
-            {failure.tierName ? <span>{k.tierRefused(failure.tierName)}</span> : null}
-            <span>{failure.message}</span>
+            {failure.lines.map((line) => (
+              <span key={line}>{line}</span>
+            ))}
           </p>
         </div>
       ) : null}
