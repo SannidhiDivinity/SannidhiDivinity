@@ -17,7 +17,9 @@ import { requirePageAction } from '@/server/auth/session';
 import { AppError } from '@/server/http/errors';
 import { listCategoryTreeAdmin, type AdminCategoryNode } from '@/server/services/admin-catalogue';
 import { previewBulkPrices, type BulkPreview } from '@/server/services/admin-pricing';
+import { readKitUsage } from '../_lib/kit-usage';
 import { catalogueTitle, categoryChoices } from '../_lib/page';
+import { kitUsageKitCount } from '@/components/admin/catalogue/kit-usage-notice';
 
 const t = messages.adminCatalogue.bulkPrice;
 const NAMES_SHOWN = 5;
@@ -86,6 +88,12 @@ export default async function BulkPricesPage(props?: unknown) {
     else selection = { kind: 'error' };
   }
 
+  // 04a AC-16: a preview with a rule names how many kits use its variants (one read for ≤ 500 ids; advisory).
+  const usage =
+    read?.kind === 'ok' && rule && read.preview.rows.length > 0 ? await readKitUsage(supabase, read.preview.rows.map((r) => r.variantId)) : null;
+  const kitCount = usage?.state.status === 'ok' ? kitUsageKitCount(usage.state.uses) : 0;
+  const kitNote = usage === null ? null : usage.state.status === 'error' ? messages.adminKits.usage.failed : kitCount > 0 ? messages.adminKits.usage.bulkPreview(kitCount) : null;
+
   // Remount the sections whenever the URL state changes (a new selection or rule starts fresh); a refresh of the
   // same URL (the conflict refresh) keeps their client state (ticks, stale flag).
   const stateKey = JSON.stringify([filter.q, filter.category, filter.status, raw.mode, raw.direction, raw.value, raw.mrp]);
@@ -103,6 +111,11 @@ export default async function BulkPricesPage(props?: unknown) {
         selection={selection}
         preview={preview}
       />
+      {kitNote ? (
+        <p role="note" className="rounded-control border-l-4 border-info bg-white p-3 text-body text-ink-900">
+          {kitNote}
+        </p>
+      ) : null}
     </div>
   );
 }

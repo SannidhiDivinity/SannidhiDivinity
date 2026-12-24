@@ -14,7 +14,7 @@ import { AppError, fromAdminPostgrest, internalError, type PostgrestLikeError } 
 import type { Db } from '@/server/supabase/server';
 
 export type Row = Record<string, unknown>;
-export type AdminTable = 'categories' | 'products' | 'product_variants' | 'product_images';
+export type AdminTable = 'categories' | 'products' | 'product_variants' | 'product_images' | 'pooja_types' | 'poojas' | 'kits' | 'store_settings';
 
 // ---- the slice of the PostgREST builder these services use (rows are mapped by hand, so `unknown` is enough)
 

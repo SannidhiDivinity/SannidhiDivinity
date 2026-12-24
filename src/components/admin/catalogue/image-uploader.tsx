@@ -22,9 +22,22 @@ import { cn } from '@/lib/cn';
 import { useOptionalToast } from '@/components/ui/toast';
 import { freshKey, useFocusWhenReady } from './client-hooks';
 
+type UploaderAction = (prev: unknown, fd: FormData) => Promise<unknown>;
+
 export type ImageUploaderTarget =
   | { kind: 'product'; productId: string; activeCount: number }
-  | { kind: 'category'; categoryId: string; expectedUpdatedAt: string; hasImage: boolean };
+  | { kind: 'category'; categoryId: string; expectedUpdatedAt: string; hasImage: boolean }
+  /** 04a FR-9: one image on a kit or pooja row; the caller passes the kit image actions and its success copy. */
+  | {
+      kind: 'single';
+      entity: 'kits' | 'poojas';
+      id: string;
+      expectedUpdatedAt: string;
+      hasImage: boolean;
+      createUpload: UploaderAction;
+      attach: UploaderAction;
+      doneMessage: string;
+    };
 
 const ACCEPT = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] as const;
 const EXT: Record<string, 'jpg' | 'png' | 'webp' | 'avif'> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' };
@@ -141,11 +154,20 @@ export function ImageUploader({ target, idempotencyKey }: { target: ImageUploade
     const contentType = chosen.type;
     const up = new FormData();
     if (target.kind === 'product') up.set('productId', target.productId);
-    else up.set('categoryId', target.categoryId);
+    else if (target.kind === 'single') {
+      up.set('entity', target.entity);
+      up.set('id', target.id);
+    } else up.set('categoryId', target.categoryId);
     up.set('contentType', contentType);
     up.set('size', String(chosen.size));
     up.set('idempotencyKey', key);
-    const res = (target.kind === 'product' ? await createImageUploadAction(null, up) : await createCategoryImageUploadAction(null, up)) as ActionLike;
+    const res = (
+      target.kind === 'product'
+        ? await createImageUploadAction(null, up)
+        : target.kind === 'single'
+          ? await target.createUpload(null, up)
+          : await createCategoryImageUploadAction(null, up)
+    ) as ActionLike;
     if (!res.ok) throw new UploadFailure(res.error ?? null);
     const data = res.data as UploadData;
     if (data.state === 'attached') return data.image?.id ?? null;
@@ -157,11 +179,21 @@ export function ImageUploader({ target, idempotencyKey }: { target: ImageUploade
     if (target.kind === 'product') {
       at.set('productId', target.productId);
       at.set('altText', alt.trim());
+    } else if (target.kind === 'single') {
+      at.set('entity', target.entity);
+      at.set('id', target.id);
+      at.set('expectedUpdatedAt', target.expectedUpdatedAt);
     } else {
       at.set('categoryId', target.categoryId);
       at.set('expectedUpdatedAt', target.expectedUpdatedAt);
     }
-    const attached = (target.kind === 'product' ? await attachImageAction(null, at) : await attachCategoryImageAction(null, at)) as ActionLike;
+    const attached = (
+      target.kind === 'product'
+        ? await attachImageAction(null, at)
+        : target.kind === 'single'
+          ? await target.attach(null, at)
+          : await attachCategoryImageAction(null, at)
+    ) as ActionLike;
     if (!attached.ok) throw new UploadFailure(attached.error ?? null);
     return data.imageId;
   }
@@ -196,7 +228,7 @@ export function ImageUploader({ target, idempotencyKey }: { target: ImageUploade
       setDims(null);
       setAlt('');
       if (fileInput.current) fileInput.current.value = '';
-      const message = isProduct ? t.added : t.categoryReplaced;
+      const message = isProduct ? t.added : target.kind === 'single' ? target.doneMessage : t.categoryReplaced;
       // One announcement only: the toast when the admin layout provides one, else the uploader's own region.
       if (toast) toast.show({ message });
       else setDone(message);

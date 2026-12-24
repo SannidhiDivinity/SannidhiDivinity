@@ -35,12 +35,16 @@ select is(
 -- 02 exception (Raja approved this test change, 2026-12-21; 02 spec, architecture decision 2026-12-21
 -- "public catalogue reads only via SECURITY DEFINER read functions"): exactly these six read functions
 -- are anon-executable; every other SECURITY DEFINER function in public must still be closed to anon.
+-- 04a (Raja approved this test change, 2026-12-23, spec S7 / Part C §6 #2): the six 04a public kit and pooja
+-- read functions join the allow-list.
 select is(
   (select array_agg(p.oid::regprocedure::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')
       and p.proname not in ('category_visible', 'product_visible', 'catalogue_products',
-                            'catalogue_category_counts', 'catalogue_price_range', 'catalogue_product')),
-  null::text[], 'NFR-S2 anon can execute no SECURITY DEFINER function in public except the six 02 catalogue read functions');
+                            'catalogue_category_counts', 'catalogue_price_range', 'catalogue_product',
+                            'catalogue_offerings', 'catalogue_pooja_types', 'catalogue_poojas',
+                            'catalogue_pooja', 'catalogue_kits', 'catalogue_kit')),
+  null::text[], 'NFR-S2 anon can execute no SECURITY DEFINER function in public except the six 02 catalogue read functions and the six 04a kit and pooja read functions');
 
 -- ===== execute privileges =====
 select ok(has_function_privilege('authenticated', 'public.has_role(public.staff_role)', 'execute'),

@@ -350,3 +350,121 @@ begin
        from public.product_variants pv where pv.sku = 'SAM-TUR-100G'),
     'seed:fixture-v1', 'seed-fixture-v1-reserve');
 end $$;
+
+-- ===== kits (04a-poojas-kits, spec Part A FR-12, Part C §3.1; contract: tests/fixtures/kits.ts, checked by
+-- supabase/tests/45_kit_fixture_contract.test.sql) =====
+-- Reuses existing fixture variants only (never LMP-KUTHU-*); no product, variant, price, MRP or stock row changes.
+-- Order: insert types, poojas, kits and tiers inactive; insert the recipe lines; then activate where not active and
+-- set each kit's default / popular tier where different, so the guards run once and a re-run updates nothing and
+-- writes no audit entry. Kit C "Over MRP" (above_mrp_total) stays inactive for ever. Tamil strings are invented.
+insert into public.pooja_types (id, slug, name, sort_order, is_active)
+values
+  ('5eed1a00-0000-4000-8000-000000000001', 'homam', 'Homam', 10, false),
+  ('5eed1a00-0000-4000-8000-000000000002', 'vratam', 'Vratam', 20, false),
+  ('5eed1a00-0000-4000-8000-000000000003', 'house-pooja', 'House pooja', 30, false)
+on conflict (id) do nothing;
+
+insert into public.poojas (id, pooja_type_id, slug, name, name_ta, image_path, sort_order, is_active)
+values
+  ('5eed1b00-0000-4000-8000-000000000001', '5eed1a00-0000-4000-8000-000000000001', 'ganapathy-homam', 'Ganapathy Homam',
+   'கணபதி ஹோமம்', 'fixtures/lotus.svg', 10, false),
+  ('5eed1b00-0000-4000-8000-000000000002', '5eed1a00-0000-4000-8000-000000000002', 'varalakshmi-vratam',
+   'Varalakshmi Vratam', null, null, 20, false),
+  ('5eed1b00-0000-4000-8000-000000000003', '5eed1a00-0000-4000-8000-000000000003', 'griha-pravesam', 'Griha Pravesam',
+   null, null, 30, false),
+  ('5eed1b00-0000-4000-8000-000000000004', null, 'fx-inactive-pooja', 'Fixture Inactive Pooja', null, null, 990, false)
+on conflict (id) do nothing;
+
+insert into public.kits (id, pooja_id, slug, name, name_ta, image_path, sort_order, is_active)
+values
+  ('5eed1c00-0000-4000-8000-000000000001', '5eed1b00-0000-4000-8000-000000000001', 'ganapathy-homam-kit',
+   'Ganapathy Homam Kit', 'கணபதி ஹோமம் பொருட்கள்', 'fixtures/camphor.svg', 10, false),
+  ('5eed1c00-0000-4000-8000-000000000002', '5eed1b00-0000-4000-8000-000000000004', 'navagraha-shanti-kit',
+   'Navagraha Shanti Kit', null, null, 20, false),
+  ('5eed1c00-0000-4000-8000-000000000003', '5eed1b00-0000-4000-8000-000000000002', 'fx-inactive-kit',
+   'Fixture Inactive Kit', null, null, 990, false)
+on conflict (id) do nothing;
+
+insert into public.kit_tiers (id, kit_id, slug, name, name_ta, sort_order, is_active, pricing_mode, fixed_price_paise,
+                              discount_type, discount_value)
+values
+  ('5eed1d00-0000-4000-8000-000000000001', '5eed1c00-0000-4000-8000-000000000001', 'basic', 'Basic', null, 10, false,
+   'calculated', null, 'none', 0),
+  ('5eed1d00-0000-4000-8000-000000000002', '5eed1c00-0000-4000-8000-000000000001', 'standard', 'Standard',
+   'நடுத்தர தொகுப்பு', 20, false, 'calculated', null, 'percent', 1000),
+  ('5eed1d00-0000-4000-8000-000000000003', '5eed1c00-0000-4000-8000-000000000001', 'complete', 'Complete', null, 30,
+   false, 'calculated', null, 'percent', 2000),
+  ('5eed1d00-0000-4000-8000-000000000004', '5eed1c00-0000-4000-8000-000000000002', 'standard', 'Standard', null, 10,
+   false, 'fixed', 49900, 'none', 0),
+  ('5eed1d00-0000-4000-8000-000000000005', '5eed1c00-0000-4000-8000-000000000003', 'draft', 'Draft', null, 10, false,
+   'calculated', null, 'none', 0),
+  ('5eed1d00-0000-4000-8000-000000000006', '5eed1c00-0000-4000-8000-000000000003', 'over-mrp', 'Over MRP', null, 20,
+   false, 'fixed', 30000, 'none', 0)
+on conflict (id) do nothing;
+
+-- recipe lines in display order (included first, then optional); kit C "Draft" has none
+insert into public.kit_tier_components (id, tier_id, variant_id, role, quantity, sort_order)
+select l.id::uuid, l.tier_id::uuid, pv.id, l.role, l.quantity, l.sort_order
+from (values
+  -- kit A · Basic
+  ('5eed1e00-0000-4000-8000-000000000001', '5eed1d00-0000-4000-8000-000000000001', 'SAM-CAMPHOR-10G', 'included', 1, 10),
+  ('5eed1e00-0000-4000-8000-000000000002', '5eed1d00-0000-4000-8000-000000000001', 'SAM-KUM-100G', 'included', 1, 20),
+  ('5eed1e00-0000-4000-8000-000000000003', '5eed1d00-0000-4000-8000-000000000001', 'SAM-WICK-100', 'included', 2, 30),
+  ('5eed1e00-0000-4000-8000-000000000004', '5eed1d00-0000-4000-8000-000000000001', 'SAM-VIBHUTI-100G', 'included', 1, 40),
+  -- kit A · Standard (Basic + 8 included; extras: kumkum, small panchapatra)
+  ('5eed1e00-0000-4000-8000-000000000011', '5eed1d00-0000-4000-8000-000000000002', 'SAM-CAMPHOR-10G', 'included', 1, 10),
+  ('5eed1e00-0000-4000-8000-000000000012', '5eed1d00-0000-4000-8000-000000000002', 'SAM-KUM-100G', 'included', 1, 20),
+  ('5eed1e00-0000-4000-8000-000000000013', '5eed1d00-0000-4000-8000-000000000002', 'SAM-WICK-100', 'included', 2, 30),
+  ('5eed1e00-0000-4000-8000-000000000014', '5eed1d00-0000-4000-8000-000000000002', 'SAM-VIBHUTI-100G', 'included', 1, 40),
+  ('5eed1e00-0000-4000-8000-000000000015', '5eed1d00-0000-4000-8000-000000000002', 'INC-SANDAL-50G', 'included', 1, 50),
+  ('5eed1e00-0000-4000-8000-000000000016', '5eed1d00-0000-4000-8000-000000000002', 'INC-SAMBRANI-12PC', 'included', 1, 60),
+  ('5eed1e00-0000-4000-8000-000000000017', '5eed1d00-0000-4000-8000-000000000002', 'FLW-JASMINE-1M', 'included', 1, 70),
+  ('5eed1e00-0000-4000-8000-000000000018', '5eed1d00-0000-4000-8000-000000000002', 'SAM-THREAD-1ROLL', 'included', 1, 80),
+  ('5eed1e00-0000-4000-8000-000000000019', '5eed1d00-0000-4000-8000-000000000002', 'SAM-POONAL-3PC', 'included', 1, 90),
+  ('5eed1e00-0000-4000-8000-00000000001a', '5eed1d00-0000-4000-8000-000000000002', 'SAM-COPRA-2PC', 'included', 1, 100),
+  ('5eed1e00-0000-4000-8000-00000000001b', '5eed1d00-0000-4000-8000-000000000002', 'SAM-AKSHATA-250G', 'included', 1, 110),
+  ('5eed1e00-0000-4000-8000-00000000001c', '5eed1d00-0000-4000-8000-000000000002', 'SAM-PANNEER-100ML', 'included', 1, 120),
+  ('5eed1e00-0000-4000-8000-00000000001d', '5eed1d00-0000-4000-8000-000000000002', 'SAM-KUM-100G', 'optional', 1, 130),
+  ('5eed1e00-0000-4000-8000-00000000001e', '5eed1d00-0000-4000-8000-000000000002', 'UTN-PANCHA-SMALL', 'optional', 1, 140),
+  -- kit A · Complete (Standard included + large panchapatra, which has no stock)
+  ('5eed1e00-0000-4000-8000-000000000021', '5eed1d00-0000-4000-8000-000000000003', 'SAM-CAMPHOR-10G', 'included', 1, 10),
+  ('5eed1e00-0000-4000-8000-000000000022', '5eed1d00-0000-4000-8000-000000000003', 'SAM-KUM-100G', 'included', 1, 20),
+  ('5eed1e00-0000-4000-8000-000000000023', '5eed1d00-0000-4000-8000-000000000003', 'SAM-WICK-100', 'included', 2, 30),
+  ('5eed1e00-0000-4000-8000-000000000024', '5eed1d00-0000-4000-8000-000000000003', 'SAM-VIBHUTI-100G', 'included', 1, 40),
+  ('5eed1e00-0000-4000-8000-000000000025', '5eed1d00-0000-4000-8000-000000000003', 'INC-SANDAL-50G', 'included', 1, 50),
+  ('5eed1e00-0000-4000-8000-000000000026', '5eed1d00-0000-4000-8000-000000000003', 'INC-SAMBRANI-12PC', 'included', 1, 60),
+  ('5eed1e00-0000-4000-8000-000000000027', '5eed1d00-0000-4000-8000-000000000003', 'FLW-JASMINE-1M', 'included', 1, 70),
+  ('5eed1e00-0000-4000-8000-000000000028', '5eed1d00-0000-4000-8000-000000000003', 'SAM-THREAD-1ROLL', 'included', 1, 80),
+  ('5eed1e00-0000-4000-8000-000000000029', '5eed1d00-0000-4000-8000-000000000003', 'SAM-POONAL-3PC', 'included', 1, 90),
+  ('5eed1e00-0000-4000-8000-00000000002a', '5eed1d00-0000-4000-8000-000000000003', 'SAM-COPRA-2PC', 'included', 1, 100),
+  ('5eed1e00-0000-4000-8000-00000000002b', '5eed1d00-0000-4000-8000-000000000003', 'SAM-AKSHATA-250G', 'included', 1, 110),
+  ('5eed1e00-0000-4000-8000-00000000002c', '5eed1d00-0000-4000-8000-000000000003', 'SAM-PANNEER-100ML', 'included', 1, 120),
+  ('5eed1e00-0000-4000-8000-00000000002d', '5eed1d00-0000-4000-8000-000000000003', 'UTN-PANCHA-LARGE', 'included', 1, 130),
+  -- kit B · Standard (rose water low stock; a hidden-category item)
+  ('5eed1e00-0000-4000-8000-000000000031', '5eed1d00-0000-4000-8000-000000000004', 'SAM-ROSE-200ML', 'included', 1, 10),
+  ('5eed1e00-0000-4000-8000-000000000032', '5eed1d00-0000-4000-8000-000000000004', 'SSN-HIDDEN-1PC', 'included', 1, 20),
+  ('5eed1e00-0000-4000-8000-000000000033', '5eed1d00-0000-4000-8000-000000000004', 'SAM-CAMPHOR-10G', 'included', 1, 30),
+  -- kit C · Over MRP (₹300 on an MRP total of ₹249; never activated)
+  ('5eed1e00-0000-4000-8000-000000000041', '5eed1d00-0000-4000-8000-000000000006', 'SAM-CAMPHOR-25G', 'included', 1, 10)
+) as l(id, tier_id, sku, role, quantity, sort_order)
+join public.product_variants pv on pv.sku = l.sku
+on conflict (id) do nothing;
+
+-- activation (guards run; each statement touches only rows not yet in their final state)
+update public.pooja_types set is_active = true
+ where id in ('5eed1a00-0000-4000-8000-000000000001', '5eed1a00-0000-4000-8000-000000000002') and not is_active;
+update public.poojas set is_active = true
+ where id in ('5eed1b00-0000-4000-8000-000000000001', '5eed1b00-0000-4000-8000-000000000002',
+              '5eed1b00-0000-4000-8000-000000000003') and not is_active;
+update public.kit_tiers set is_active = true
+ where id in ('5eed1d00-0000-4000-8000-000000000001', '5eed1d00-0000-4000-8000-000000000002',
+              '5eed1d00-0000-4000-8000-000000000003', '5eed1d00-0000-4000-8000-000000000004') and not is_active;
+update public.kits k set default_tier_id = v.default_tier_id, popular_tier_id = v.popular_tier_id
+from (values
+  ('5eed1c00-0000-4000-8000-000000000001'::uuid, '5eed1d00-0000-4000-8000-000000000002'::uuid,
+   '5eed1d00-0000-4000-8000-000000000002'::uuid),
+  ('5eed1c00-0000-4000-8000-000000000002'::uuid, '5eed1d00-0000-4000-8000-000000000004'::uuid, null::uuid)
+) as v(kit_id, default_tier_id, popular_tier_id)
+where k.id = v.kit_id and (k.default_tier_id, k.popular_tier_id) is distinct from (v.default_tier_id, v.popular_tier_id);
+update public.kits set is_active = true
+ where id in ('5eed1c00-0000-4000-8000-000000000001', '5eed1c00-0000-4000-8000-000000000002') and not is_active;

@@ -7,7 +7,12 @@ import { cn } from '@/lib/cn';
 
 const pg = messages.catalogue.pagination;
 
-type PaginationProps = { state: Partial<ListProductsQuery>; totalPages: number };
+type PaginationProps = {
+  state: Partial<ListProductsQuery>;
+  totalPages: number;
+  /** Link for page n on lists other than /shop (04a kits and poojas); defaults to the shop URL. */
+  pageHref?: (page: number) => string;
+};
 
 /** 1 … p-1 p p+1 … N (numbers shown ≥ 1024 px; "Page n of N" below). */
 function pageItems(page: number, totalPages: number): Array<number | 'gap'> {
@@ -24,10 +29,10 @@ function pageItems(page: number, totalPages: number): Array<number | 'gap'> {
 const item = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-control px-3 font-semibold';
 
 /** <nav aria-label="Pagination"> (Part B §2, A11Y-12). Links keep every other URL param (toShopHref). */
-export function Pagination({ state, totalPages }: PaginationProps) {
+export function Pagination({ state, totalPages, pageHref }: PaginationProps) {
   const page = state.page ?? 1;
   if (totalPages <= 1) return null;
-  const href = (n: number) => toShopHref(state, { page: n });
+  const href = (n: number) => (pageHref ? pageHref(n) : toShopHref(state, { page: n }));
 
   return (
     <nav aria-label={pg.label} className="flex justify-center">

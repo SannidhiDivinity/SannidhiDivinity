@@ -20,6 +20,7 @@ import type { AdminVariant } from '@/server/services/admin-catalogue';
 import { useFocusWhenReady, useNotify, usePush } from './client-hooks';
 import { SortOrderInput } from './sort-order-input';
 import { UnsavedGuard } from './unsaved-guard';
+import { KitUsageNotice, type KitUsageState } from './kit-usage-notice';
 import { formMessage, useAdminForm } from './use-admin-form';
 
 const t = messages.adminCatalogue;
@@ -38,7 +39,16 @@ export type VariantValues = {
 
 export type VariantFormProps =
   | { mode: 'create'; productId: string; idempotencyKey: string }
-  | { mode: 'edit'; productId: string; id: string; updatedAt: string; values: VariantValues; skuLocked: boolean };
+  | {
+      mode: 'edit';
+      productId: string;
+      id: string;
+      updatedAt: string;
+      values: VariantValues;
+      skuLocked: boolean;
+      /** 04a AC-16 (store_admin only): kits using this variant, as a note under the price. */
+      kitUsage?: KitUsageState;
+    };
 
 const EMPTY: VariantValues = { sku: '', label: '', labelTa: null, price: '', mrp: '', weightGrams: null, lowStockThreshold: 5, sortOrder: 0 };
 
@@ -223,6 +233,7 @@ export function VariantForm(props: VariantFormProps) {
           aria-invalid={e.price !== undefined ? true : undefined}
           onBlur={updatePreview}
         />
+        {props.mode === 'edit' && props.kitUsage ? <KitUsageNotice usage={props.kitUsage} /> : null}
         <MoneyInput
           id={`${ids}-mrp`}
           name="mrp"

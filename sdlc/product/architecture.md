@@ -1,5 +1,5 @@
 # Architecture: Sannidhi
-Status: approved · Updated: 2026-12-22
+Status: approved · Updated: 2026-12-23
 
 ## Stack
 - Next.js (App Router) + TypeScript: one modular monolith; storefront, admin and /api/v1 share one domain services layer.
@@ -78,4 +78,10 @@ Test paths (tester/builder boundary): **/*.test.ts(x), tests/**, e2e/**, supabas
 | 2026-12-22 | Bulk price changes: SA only, ≤ 500 variants per batch, computed and rounded (whole rupees, half up) in Postgres, preview then apply with per-row stale check, all or nothing | Raja Q3/Q4; one source of truth for money maths | 03b |
 | 2026-12-22 | Batch edits mark their audit entries with `details.batch_id` / `batch_rule` via a transaction-local setting; no batches table | Traceable bulk edits without changing the audit table | 03b |
 | 2026-12-23 | Dev migrations are applied by a manual, dev-only GitHub workflow (`apply-dev-migrations.yml`): started by hand from main, `dev` environment only, exact versions named per run, read-only pre/post checks (row counts unchanged, ledger drift 0, feature `dev-checks/*.sql`, types match), evidence kept 90 days. Each run still needs Raja's OK; nightly stays compare-only | No local copy linked to dev; GitHub already holds the dev keys; repeatable and logged | 03b |
+| 2026-12-23 | Kit price, availability and price check computed by one Postgres quote function (`private.kit_tier_quotes`), used by storefront, admin, preview, guards and (05) checkout; calculated prices round once to whole rupees, half up, never above the items total | One source of truth for kit money; no TypeScript maths | 04a |
+| 2026-12-23 | A kit tier is sellable only when every included item's variant and product are active and its price is ₹1–MRP total; optional extras never gate; availability = min ⌊available ÷ qty⌋ | Q3 (a); never sell above MRP; matches `reserve_stock` | 04a |
+| 2026-12-23 | Tier details, pricing and recipe saved in one definer call with a token and the prices the admin saw (variants locked FOR SHARE); fixed price above MRP total refused at save, later drift flagged, product edits never blocked | No lost updates; principle 1 | 04a |
+| 2026-12-23 | Store-wide settings in one `store_settings` row (typed columns added per feature: kit price-check limit now, hold times in 05/06) | Admin-configurable values without a key/value table | 04a/05/06 |
+| 2026-12-23 | Kit price allocation to included items by largest remainder (exact paise), frozen by 05 on order lines | GST may need per-item values (intent note 2) | 04a/05 |
+| 2026-12-23 | Public kit/pooja reads only via SECURITY DEFINER read functions (same rule as 02); raw kit tables SA-only; lock order kit → tier → variants | Security; deadlock-free | 04a |
 | 2026-12-20 | Schema built per feature, not all ~30 tables up front | Untested tables for undecided features (cart, COD, bookings) would be guesses that later migrations must undo | all |

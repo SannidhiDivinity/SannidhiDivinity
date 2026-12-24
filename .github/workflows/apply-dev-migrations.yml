@@ -5,8 +5,9 @@
 # - Each run needs Raja's OK for that change; the inputs name exactly what it may apply.
 # - Fails closed: the run stops before db push unless the pending versions equal `versions` exactly, there is no
 #   remote-only version, the feature pre-checks return no rows and stock ledger drift is 0 rows.
-# - After the push: no drift, the same row count in every public table, ledger drift 0, feature post-checks
-#   return no rows, and the generated types equal src/types/database.ts.
+# - After the push: no drift, the same row count in every public table that existed before (new tables are
+#   checked by the feature post-checks), ledger drift 0, feature post-checks return no rows, and the generated
+#   types equal src/types/database.ts.
 # - Every check is one read-only SELECT (`supabase db query --read-only`). Nothing here seeds, resets, repairs
 #   or writes data. Secrets reach the CLI only through env and are never echoed.
 name: apply-dev-migrations
@@ -120,8 +121,12 @@ jobs:
               if (l != r) print "local=" l " remote=" r
             }' evidence/migration-list-after.txt)
           [ -z "$drift" ] || { echo "::error::migration drift after the push: $drift"; fail=1; }
-          q scripts/dev-db/row-counts.sql > evidence/row-counts-after.json
-          jq -c '.[]' evidence/row-counts-after.json
+          # The raw list is kept as evidence. The comparison uses only the tables present before, in the same order
+          # and layout, so a migration that only adds tables passes; a changed count or a table that disappeared
+          # still fails. Whether new tables are empty is the feature post.sql's job.
+          q scripts/dev-db/row-counts.sql > evidence/row-counts-after-all.json
+          jq -c '.[]' evidence/row-counts-after-all.json
+          jq --slurpfile before evidence/row-counts-before.json '($before[0] | map(.table_name)) as $keep | map(select(.table_name as $t | $keep | index($t) != null))' evidence/row-counts-after-all.json > evidence/row-counts-after.json
           diff evidence/row-counts-before.json evidence/row-counts-after.json || { echo "::error::row counts changed during the run"; fail=1; }
           q scripts/dev-db/ledger-drift.sql > evidence/ledger-drift-after.json
           [ "$(jq length evidence/ledger-drift-after.json)" = 0 ] || { echo "::error::stock ledger drift is not empty after the push"; fail=1; }

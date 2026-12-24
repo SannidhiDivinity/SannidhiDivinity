@@ -1,6 +1,8 @@
 // Error model for /api/v1/** and server code (spec §5.1, NFR-S6).
 // Clients get { error: { code, message, details? } }; raw database text and PII never leave the server.
+import { formatPaise } from '@/lib/catalogue/money';
 import { messages } from '@/lib/i18n/messages/en';
+import { ExpectedUpdatedAt } from '@/lib/validation/admin-catalogue';
 
 export type ErrorCode =
   | 'VALIDATION_FAILED'
@@ -27,7 +29,11 @@ export type AdminCatalogueErrorCode =
   | 'IMAGE_INVALID'
   | 'ADJUST_BELOW_RESERVED'
   | 'BULK_TOO_MANY'
-  | 'BULK_PRICE_INVALID';
+  | 'BULK_PRICE_INVALID'
+  // 04a kits (spec Part A §3)
+  | 'KIT_PRICE_ABOVE_MRP'
+  | 'KIT_TIER_NEEDS_ITEM'
+  | 'KIT_NEEDS_ACTIVE_TIER';
 
 /** Stock function errors (02 migration 2): 409 with the same code and the affected variant ids. */
 export type StockErrorCode = 'INSUFFICIENT_STOCK' | 'VARIANT_UNAVAILABLE' | 'RELEASE_EXCEEDS_RESERVED' | 'IDEMPOTENCY_CONFLICT';
@@ -91,8 +97,9 @@ const STOCK_MESSAGES: Record<StockErrorCode, string> = {
 /** P0001 messages raised by the stock functions for bad input: the caller's fault, not a server bug. */
 const STOCK_INPUT_ERRORS = new Set(['INVALID_LINES', 'INVALID_QUANTITY', 'INVALID_REASON', 'INVALID_REFERENCE', 'INVALID_IDEMPOTENCY_KEY']);
 
-/** Constraint names owned by the 02 catalogue/inventory tables; other 23505/23514 keep the 01 behaviour (500). */
-const CATALOGUE_CONSTRAINT = /^(categories|products|product_variants|product_images|inventory_levels|stock_movements)_/;
+/** Constraint names owned by the 02 catalogue/inventory and 04a kit tables; other 23505/23514 keep the 01 behaviour (500). */
+const CATALOGUE_CONSTRAINT =
+  /^(categories|products|product_variants|product_images|inventory_levels|stock_movements|store_settings|pooja_types|poojas|kits|kit_tiers|kit_tier_components)_/;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -119,7 +126,7 @@ function fromCatalogueError(code: string, message: string, details: string | nul
       return new AppError(stockCode, 409, STOCK_MESSAGES[stockCode], { variantIds: variantIdsFrom(details) });
     }
     if (STOCK_INPUT_ERRORS.has(message)) return new AppError('VALIDATION_FAILED', 400, messages.api.errors.validation);
-    if (message === 'CATEGORY_NOT_FOUND') return new AppError('NOT_FOUND', 404, messages.api.errors.notFound);
+    if (message === 'CATEGORY_NOT_FOUND' || message === 'KIT_NOT_FOUND') return new AppError('NOT_FOUND', 404, messages.api.errors.notFound);
     if (message === 'CATEGORY_DEPTH') return new AppError('CATEGORY_DEPTH', 400, messages.catalogue.errors.categoryDepth);
     return null;
   }
@@ -146,6 +153,10 @@ export function isPostgrestLike(e: unknown): e is PostgrestLikeError {
 // /api/v1 mapping above is unchanged (any catalogue 23505 there stays CONFLICT).
 
 const adminCopy = messages.adminCatalogue.errors;
+const kitCopy = messages.adminKits.errors;
+
+/** The caller's context for errors whose field the SQL cannot name (T11-5: KIT_PRICE_TOO_LOW carries no detail). */
+export type KitErrorContext = { discountType?: 'none' | 'percent' | 'amount' };
 
 function fieldError(code: string, status: number, message: string, field: string, fieldMessage = message): AppError {
   return new AppError(code, status, message, { fieldErrors: { [field]: [fieldMessage] } });
@@ -163,6 +174,17 @@ const ADMIN_CONSTRAINTS: Record<string, () => AppError> = {
   stock_movements_adjust_reason: () => new AppError('VALIDATION_FAILED', 400, messages.api.errors.validation),
   stock_movements_delta_shape: () => new AppError('VALIDATION_FAILED', 400, messages.api.errors.validation),
   inventory_levels_reserved_bounds: () => new AppError('ADJUST_BELOW_RESERVED', 409, messages.adminInventory.errors.belowReserved),
+  // 04a (spec Part A §3)
+  pooja_types_slug_key: () => fieldError('SLUG_TAKEN', 409, kitCopy.slugTakenType, 'slug'),
+  poojas_slug_key: () => fieldError('SLUG_TAKEN', 409, kitCopy.slugTakenPooja, 'slug'),
+  kits_slug_key: () => fieldError('SLUG_TAKEN', 409, kitCopy.slugTakenKit, 'slug'),
+  kit_tiers_kit_slug_key: () => fieldError('SLUG_TAKEN', 409, kitCopy.slugTakenTier, 'slug'),
+};
+
+/** 23503 rows of the admin table: "Shown first" / "Popular" must name a tier of the same kit (composite FKs). */
+const ADMIN_FOREIGN_KEYS: Record<string, () => AppError> = {
+  kits_default_tier_fk: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'defaultTierId', kitCopy.defaultTierInvalid),
+  kits_popular_tier_fk: () => fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'defaultTierId', kitCopy.defaultTierInvalid),
 };
 
 const inventoryCopy = messages.adminInventory.errors;
@@ -212,8 +234,29 @@ function bulkInvalidRows(details: string | null | undefined): BulkInvalidRow[] {
   return out;
 }
 
-/** P5: every maker receives the PostgREST `details` string; the 03a makers ignore it. */
-const ADMIN_P0001: Record<string, (details: string | null | undefined) => AppError> = {
+/** 04a KIT_TIER_CHANGED: the row's updated_at, kept verbatim only when it is a valid token (else dropped). */
+function tierChangedDetails(details: string | null | undefined): Record<string, unknown> | undefined {
+  const v = jsonDetail(details).updated_at;
+  return typeof v === 'string' && ExpectedUpdatedAt.safeParse(v).success ? { updatedAt: v } : undefined;
+}
+
+/** 04a KIT_PRICE_ABOVE_MRP: the message names the MRP total when the detail carries it as a safe integer. */
+function priceAboveMrp(details: string | null | undefined): AppError {
+  const figures = pickInts(jsonDetail(details), { price_paise: 'pricePaise', mrp_total_paise: 'mrpTotalPaise' });
+  const text = kitCopy.priceAboveMrpTotal(figures.mrpTotalPaise === undefined ? null : formatPaise(figures.mrpTotalPaise));
+  return new AppError('KIT_PRICE_ABOVE_MRP', 409, text, { fieldErrors: { fixedPrice: [text] }, ...figures });
+}
+
+/** 04a KIT_PRICE_TOO_LOW (G6, T11-5): the field follows the caller's discount type; no context → pricingMode. */
+function priceTooLow(ctx: KitErrorContext | undefined): AppError {
+  const text = kitCopy.priceTooLow;
+  if (ctx?.discountType === 'amount') return fieldError('VALIDATION_FAILED', 400, text, 'discountValue', kitCopy.discountNotBelowItems(null));
+  if (ctx?.discountType === 'percent') return fieldError('VALIDATION_FAILED', 400, text, 'discountValue');
+  return fieldError('VALIDATION_FAILED', 400, text, 'pricingMode');
+}
+
+/** P5: every maker receives the PostgREST `details` string; the 03a makers ignore it. 04a makers may read the context. */
+const ADMIN_P0001: Record<string, (details: string | null | undefined, ctx?: KitErrorContext) => AppError> = {
   NEW_ROW_INACTIVE: () => new AppError('VALIDATION_FAILED', 400, adminCopy.newRowInactive),
   PRODUCT_NEEDS_ACTIVE_VARIANT: () => new AppError('PRODUCT_NEEDS_ACTIVE_VARIANT', 409, adminCopy.productNeedsActiveVariant),
   SKU_LOCKED: () => fieldError('SKU_LOCKED', 409, adminCopy.skuLocked, 'sku'),
@@ -246,20 +289,32 @@ const ADMIN_P0001: Record<string, (details: string | null | undefined) => AppErr
   BULK_TOO_MANY: (details) => new AppError('BULK_TOO_MANY', 400, bulkCopy.tooMany, pickInts(jsonDetail(details), { count: 'count', max: 'max' })),
   PRICES_CHANGED: (details) => new AppError('CONFLICT', 409, bulkCopy.pricesChanged, { variantIds: variantIdsFrom(details) }),
   BULK_PRICE_INVALID: (details) => new AppError('BULK_PRICE_INVALID', 409, bulkCopy.invalidRows, { rows: bulkInvalidRows(details) }),
+  // 04a (spec Part A §3, FR-7)
+  KIT_NOT_FOUND: () => new AppError('NOT_FOUND', 404, kitCopy.notFound),
+  KIT_TIER_CHANGED: (details) => new AppError('CONFLICT', 409, kitCopy.tierChanged, tierChangedDetails(details)),
+  KIT_PRICE_ABOVE_MRP: (details) => priceAboveMrp(details),
+  KIT_PRICE_TOO_LOW: (_details, ctx) => priceTooLow(ctx),
+  KIT_TIER_NEEDS_ITEM: () => fieldError('KIT_TIER_NEEDS_ITEM', 409, kitCopy.tierNeedsItem, 'lines'),
+  KIT_NEEDS_ACTIVE_DEFAULT_TIER: () => new AppError('KIT_NEEDS_ACTIVE_TIER', 409, kitCopy.needsActiveTier),
+  KIT_DEFAULT_TIER: () => new AppError('KIT_NEEDS_ACTIVE_TIER', 409, kitCopy.needsActiveTier),
+  KIT_LINES_INVALID: () => fieldError('VALIDATION_FAILED', 400, kitCopy.linesInvalid, 'lines'),
+  KIT_PRICING_INVALID: () => fieldError('VALIDATION_FAILED', 400, kitCopy.pricingInvalid, 'pricingMode'),
+  KIT_INPUT_INVALID: () => new AppError('VALIDATION_FAILED', 400, kitCopy.inputInvalid),
 };
 
 /** The §3 admin mapping only (constraint names, P0001 messages, 22023); null when the shared mapping applies. */
-export function fromAdminCatalogueError(err: PostgrestLikeError): AppError | null {
+export function fromAdminCatalogueError(err: PostgrestLikeError, ctx?: KitErrorContext): AppError | null {
   const code = err.code ?? '';
   const message = err.message ?? '';
-  if (code === '23505' || code === '23514') {
+  if (code === '23505' || code === '23514' || code === '23503') {
     const name = constraintName(message);
-    const make = name !== null && Object.hasOwn(ADMIN_CONSTRAINTS, name) ? ADMIN_CONSTRAINTS[name] : undefined;
+    const table = code === '23503' ? ADMIN_FOREIGN_KEYS : ADMIN_CONSTRAINTS;
+    const make = name !== null && Object.hasOwn(table, name) ? table[name] : undefined;
     return make ? make() : null;
   }
   if (code === 'P0001') {
     const make = Object.hasOwn(ADMIN_P0001, message) ? ADMIN_P0001[message] : undefined;
-    return make ? make(err.details) : null;
+    return make ? make(err.details, ctx) : null;
   }
   if (code === '22023') {
     return fieldError('VALIDATION_FAILED', 400, messages.api.errors.validation, 'q', adminCopy.queryLength);
@@ -268,6 +323,6 @@ export function fromAdminCatalogueError(err: PostgrestLikeError): AppError | nul
 }
 
 /** Admin services: a database error → AppError (§3 table first, then the shared mapping; unknown → INTERNAL). */
-export function fromAdminPostgrest(err: PostgrestLikeError): AppError {
-  return fromAdminCatalogueError(err) ?? fromPostgrest(err);
+export function fromAdminPostgrest(err: PostgrestLikeError, ctx?: KitErrorContext): AppError {
+  return fromAdminCatalogueError(err, ctx) ?? fromPostgrest(err);
 }

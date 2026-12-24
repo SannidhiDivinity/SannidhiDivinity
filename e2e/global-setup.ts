@@ -55,6 +55,9 @@ async function saveStorageStates(config: FullConfig, admin: AdminClient): Promis
       if (!cookies.some((c) => c.name.startsWith('sb-'))) {
         throw new Error(`global setup: no Supabase auth cookie after signing in ${principal}`);
       }
+      // The one-shot "You're signed in." toast covers the bottom of a 360 px screen, so it must not be saved into the
+      // state every test starts from (Raja's OK, 2026-12-24: 04a, PR 21).
+      await context.clearCookies({ name: 'sannidhi_flash' });
       await context.storageState({ path: storageStatePath(principal) });
       await context.close();
     }

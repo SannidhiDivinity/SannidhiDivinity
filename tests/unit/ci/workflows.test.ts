@@ -5,9 +5,11 @@
 // `needs.changes.outputs.code == 'true'`; no `secrets.` anywhere in ci.yml; every suite job ends with
 // `npm run regression:summary -- --job <job>` and an `actions/upload-artifact@v4` step, both `if: always()`.
 // 03b (Raja approved 2026-12-23, decision cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp): e2e is a matrix
-// `strategy: { fail-fast: false, matrix: { shard: [1, 2, 3] } }`, timeout 15 per shard, test step
-// `npm run test:e2e -- ... --shard=${{ matrix.shard }}/3`, summary `--job e2e-${{ matrix.shard }}`, artifact
+// `strategy: { fail-fast: false, matrix: { shard: [1, 2, 3, 4] } }`, timeout 15 per shard, test step
+// `npm run test:e2e -- ... --shard=${{ matrix.shard }}/4`, summary `--job e2e-${{ matrix.shard }}`, artifact
 // `evidence-ci-${{ github.run_id }}-e2e-${{ matrix.shard }}` (if: always(), 90 days). quality and db unchanged.
+// 04a P10 (Raja approved 2026-12-23 20:50 UTC, plan gate "Approve and start building"): three shards become four;
+// the 15-minute timeout and every other assertion stay.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +38,7 @@ const stepText = (s: Step): string => JSON.stringify(s);
 const indexOfStep = (name: string, pattern: RegExp): number => steps(name).findIndex((s) => pattern.test(stepText(s)));
 const SUITE_JOBS = ['quality', 'db', 'e2e'] as const;
 // 03b e2e shard matrix (Raja approved 2026-12-23, decision cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp).
-const E2E_SHARDS = [1, 2, 3];
+const E2E_SHARDS = [1, 2, 3, 4]; // 04a P10: fourth shard (Raja, 2026-12-23)
 const E2E_SUMMARY_RUN = 'npm run regression:summary -- --job e2e-${{ matrix.shard }}';
 const E2E_ARTIFACT_NAME = 'evidence-ci-${{github.run_id}}-e2e-${{matrix.shard}}';
 
@@ -254,7 +256,7 @@ describe('ci.yml (spec §6.5)', () => {
   // 03b: e2e runs as a 3-shard matrix, each shard on its own ephemeral stack, 15 min each (timeout assertion
   // above unchanged). Raja approved this test change, 2026-12-23
   // (decision cmsg_01NtNaPTFi59NvidjVHM2Lc7NDCq31EXgPerXJ1V8Zexcp).
-  it('AC-30 e2e is a 3-shard matrix (fail-fast false, shard [1, 2, 3]); quality and db are not', () => {
+  it('AC-30 e2e is a 4-shard matrix (fail-fast false, shard [1, 2, 3, 4]); quality and db are not', () => {
     const strategy = asObj(job('e2e').strategy);
     expect(strategy['fail-fast']).toBe(false);
     expect(Object.keys(asObj(strategy.matrix))).toEqual(['shard']);
@@ -263,11 +265,11 @@ describe('ci.yml (spec §6.5)', () => {
     expect(job('db').strategy).toBeUndefined();
   });
 
-  it('AC-30 e2e runs exactly its shard of the Playwright suite (--shard=${{ matrix.shard }}/3)', () => {
+  it('AC-30 e2e runs exactly its shard of the Playwright suite (--shard=${{ matrix.shard }}/4)', () => {
     const runs = steps('e2e').filter((s) => /npm run test:e2e|npx playwright test/.test(String(s.run ?? '')));
     expect(runs).toHaveLength(1);
     const cmd = String(runs[0].run).replace(/\s+/g, ' ');
-    expect(cmd).toContain('--shard=${{ matrix.shard }}/3');
+    expect(cmd).toContain('--shard=${{ matrix.shard }}/4');
     expect(cmd.match(/--shard/g)).toHaveLength(1);
     expect(cmd).not.toMatch(/--grep|--project|--last-failed|--only-changed/);
     expect(String(runs[0].if ?? '')).not.toMatch(/always\(\)/);

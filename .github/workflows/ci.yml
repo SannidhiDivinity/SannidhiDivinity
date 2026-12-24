@@ -50,6 +50,12 @@ jobs:
               - 'src/app/admin/inventory/**'
               - 'src/server/services/admin-*'
               - 'src/server/services/stock*'
+              # 04a (spec §4.5): kit admin, kit and pooja API, kit components
+              - 'src/app/admin/kits/**'
+              - 'src/app/api/v1/kits/**'
+              - 'src/app/api/v1/poojas/**'
+              - 'src/components/kits/**'
+              - 'src/components/admin/kits/**'
       - name: List changed files
         env:
           CODE: ${{ steps.filter.outputs.code }}
@@ -159,7 +165,8 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
-  # 03b (Raja approved 2026-12-23): 3 Playwright shards, each on its own ephemeral stack, 15 min each.
+  # 03b (Raja approved 2026-12-23): Playwright shards, each on its own ephemeral stack, 15 min each.
+  # 04a P10 (Raja approved 2026-12-23): four shards instead of three, so each job stays well under 15 min.
   # fail-fast off so every shard reports; ci-result sees needs.e2e.result as the aggregate of all shards.
   e2e:
     name: e2e
@@ -170,7 +177,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       CI: 'true'
       NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
@@ -212,7 +219,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - name: e2e
-        run: npm run test:e2e -- --pass-with-no-tests --shard=${{ matrix.shard }}/3
+        run: npm run test:e2e -- --pass-with-no-tests --shard=${{ matrix.shard }}/4
       - name: Summary
         if: always()
         run: npm run regression:summary -- --job e2e-${{ matrix.shard }}

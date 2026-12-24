@@ -13,15 +13,17 @@ const t = messages.adminCatalogue.conflict;
 export type ConflictDifference = { label: string; theirs: string; yours: string };
 
 export type ConflictAlertProps = {
-  entity: 'product' | 'variant' | 'category';
+  entity: 'product' | 'variant' | 'category' | 'kit' | 'tier' | 'pooja' | 'pooja type';
   updatedBy: { email: string } | null;
   updatedAt: string;
   differences?: ConflictDifference[];
   onLoadTheirs?: () => void;
   onSaveMine?: () => void;
+  /** Replaces the "{actor} saved changes at {time}…" line (04a tier: "… saved this tier at {time} …"). */
+  message?: string;
 };
 
-export function ConflictAlert({ entity, updatedBy, updatedAt, differences = [], onLoadTheirs, onSaveMine }: ConflictAlertProps) {
+export function ConflictAlert({ entity, updatedBy, updatedAt, differences = [], onLoadTheirs, onSaveMine, message }: ConflictAlertProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
   const editMode = Boolean(onSaveMine);
@@ -36,7 +38,7 @@ export function ConflictAlert({ entity, updatedBy, updatedAt, differences = [], 
         <AlertIcon width={20} height={20} className="shrink-0" />
         {t.heading(entity)}
       </h2>
-      <p>{t.saved(updatedBy?.email || t.someone, formatIstTime(updatedAt))}</p>
+      <p>{message ?? t.saved(updatedBy?.email || t.someone, formatIstTime(updatedAt))}</p>
       {editMode && differences.length > 0 ? (
         <ul className="flex list-disc flex-col gap-1 pl-6">
           {differences.map((d) => (

@@ -17,6 +17,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { formatPaise } from '@/lib/catalogue/money';
 import { messages } from '@/lib/i18n/messages/en';
 import { cn } from '@/lib/cn';
+import { kitUsageKitCount } from '@/components/admin/catalogue/kit-usage-notice';
+import { readKitUsage } from '../../../_lib/kit-usage';
 import { isUuid, loadProduct, productBase, productTitle, requireCatalogue } from '../../../_lib/page';
 
 const t = messages.adminCatalogue;
@@ -52,6 +54,8 @@ export default async function ProductVariantsPage({ params }: Props) {
   if (!detail) notFound();
   const base = productBase(id);
   const variants = [...detail.variants].sort((a, b) => a.sortOrder - b.sortOrder || a.sku.localeCompare(b.sku));
+  // 04a AC-16: store_admin only, one read for every variant; each toggle gets its own rows.
+  const usage = canEdit ? await readKitUsage(supabase, variants.map((v) => v.id)) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -95,6 +99,8 @@ export default async function ProductVariantsPage({ params }: Props) {
               <tbody className="max-lg:grid max-lg:gap-4 sm:max-lg:grid-cols-2">
                 {variants.map((v) => {
                   const available = v.onHand - v.reserved;
+                  const kitUse = usage?.byVariant(v.id);
+                  const inKits = kitUse?.status === 'ok' ? kitUsageKitCount(kitUse.uses) : 0;
                   return (
                     <tr
                       key={v.id}
@@ -111,6 +117,7 @@ export default async function ProductVariantsPage({ params }: Props) {
                             {v.labelTa}
                           </span>
                         ) : null}
+                        {inKits > 0 ? <span className="block text-small font-semibold text-ink-900">{messages.adminKits.usage.inKits(inKits)}</span> : null}
                       </td>
                       <td className={cn(cell, 'whitespace-nowrap')}>
                         <div className="lg:hidden">
@@ -150,6 +157,7 @@ export default async function ProductVariantsPage({ params }: Props) {
                                 isActive={v.isActive}
                                 updatedAt={v.updatedAt}
                                 isLastActiveVariant={v.isLastActiveVariant}
+                                kitUsage={kitUse}
                               />
                             </div>
                           ) : null}

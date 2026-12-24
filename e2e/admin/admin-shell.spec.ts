@@ -6,9 +6,10 @@ import { FIXTURE_USERS, localPart, storageStatePath } from '../../tests/fixtures
 import { allowedPaths, SECTION_OF } from '../helpers/role-matrix';
 
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 1024;
-const COMING_SOON = ['/admin/kits', '/admin/orders', '/admin/priests', '/admin/bookings'];
+// 04a Part C §6 #3 (Raja approved this test change, S7 2026-12-23 20:22 UTC): Poojas & kits is a live section, no longer Coming soon.
+const COMING_SOON = ['/admin/orders', '/admin/priests', '/admin/bookings'];
 // 03a D5 (Raja approved this test change, 2026-12-22): Catalogue and Inventory are live sections, no longer Coming soon.
-const LIVE_03A = ['/admin/catalogue', '/admin/inventory'];
+const LIVE_03A = ['/admin/catalogue', '/admin/inventory', '/admin/kits'];
 const label = (path: string) => messages.admin.sections[SECTION_OF[path]];
 
 /** Opens the Admin nav (drawer below 1024 px) and returns it. */
@@ -97,7 +98,7 @@ test.describe('as store_admin', () => {
 
   test('A11Y-16 admin screens have unique "<Screen> · Sannidhi" titles', async ({ page }) => {
     const titles: string[] = [];
-    for (const path of ['/admin', ...COMING_SOON]) {
+    for (const path of ['/admin', '/admin/kits', ...COMING_SOON]) {
       await page.goto(path);
       titles.push(await page.title());
     }
